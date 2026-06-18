@@ -14,6 +14,7 @@ const nav = [
   { href: "/faqs", label: "FAQs" },
   { href: "/homework", label: "Homework" },
   { href: "/tests", label: "Tests" },
+  { href: "/feedback", label: "Feedback" },
   { href: "/audit", label: "Audit log" },
 ];
 

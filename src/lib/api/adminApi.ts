@@ -301,4 +301,94 @@ export const adminApi = {
       "/api/admin/uploads/presign",
       { method: "POST", body: JSON.stringify(body), token },
     ),
+
+  feedbackStats: (token: string) =>
+    apiFetch<{
+      total: number;
+      unread: number;
+      latest: {
+        id: string;
+        name: string;
+        rating: number;
+        createdAt: string;
+        preview: string;
+      } | null;
+    }>("/api/admin/feedback/stats", { token }),
+
+  feedbackList: (
+    token: string,
+    params: {
+      page: number;
+      limit?: number;
+      search?: string;
+      status?: "new" | "reviewed";
+      rating?: number;
+      from?: string;
+      to?: string;
+    },
+  ) => {
+    const q = new URLSearchParams({
+      page: String(params.page),
+      limit: String(params.limit ?? 20),
+    });
+    if (params.search) q.set("search", params.search);
+    if (params.status) q.set("status", params.status);
+    if (params.rating) q.set("rating", String(params.rating));
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
+    return apiFetch<{
+      total: number;
+      page: number;
+      limit: number;
+      feedbacks: {
+        id: string;
+        userId: string | null;
+        name: string;
+        mobileNumber: string;
+        email: string;
+        rating: number;
+        status: "new" | "reviewed";
+        createdAt: string;
+      }[];
+    }>(`/api/admin/feedback?${q}`, { token });
+  },
+
+  feedbackGet: (token: string, id: string) =>
+    apiFetch<{
+      feedback: {
+        id: string;
+        userId: string | null;
+        name: string;
+        mobileNumber: string;
+        email: string;
+        rating: number;
+        status: "new" | "reviewed";
+        featureSuggestions: string;
+        improvementSuggestions: string;
+        activitiesSuggestions: string;
+        academicYearProgramSuggestions: string;
+        additionalFeedback: string;
+        ipAddress: string;
+        userAgent: string;
+        createdAt: string;
+        updatedAt: string;
+      };
+    }>(`/api/admin/feedback/${id}`, { token }),
+
+  feedbackPatch: (token: string, id: string, body: { status?: "new" | "reviewed" }) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/feedback/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      token,
+    }),
+
+  feedbackBulkStatus: (token: string, body: { ids: string[]; status: "new" | "reviewed" }) =>
+    apiFetch<{ ok: boolean; affected: number }>("/api/admin/feedback/bulk-status", {
+      method: "POST",
+      body: JSON.stringify(body),
+      token,
+    }),
+
+  feedbackDelete: (token: string, id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/feedback/${id}`, { method: "DELETE", token }),
 };

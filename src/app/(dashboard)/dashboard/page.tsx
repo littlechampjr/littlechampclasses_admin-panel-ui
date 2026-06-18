@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Col, Row, Statistic, Table, Typography } from "antd";
+import { Badge, Card, Col, Row, Statistic, Table, Typography } from "antd";
 import dayjs from "dayjs";
 import { adminApi } from "@/lib/api/adminApi";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
@@ -53,6 +54,13 @@ export default function DashboardPage() {
     enabled: Boolean(token),
   });
 
+  const feedbackStats = useQuery({
+    queryKey: ["admin", "feedback", "stats"],
+    queryFn: () => adminApi.feedbackStats(token!),
+    enabled: Boolean(token),
+    refetchInterval: 60_000,
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -86,6 +94,58 @@ export default function DashboardPage() {
             </Card>
           </Col>
         ))}
+      </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={12} lg={8}>
+          <Link href="/feedback" className="block">
+            <Card
+              bordered
+              hoverable
+              className="shadow-sm"
+              title={
+                <span className="flex items-center gap-2">
+                  New feedback received
+                  {(feedbackStats.data?.unread ?? 0) > 0 ? (
+                    <Badge count={feedbackStats.data!.unread} overflowCount={99} />
+                  ) : null}
+                </span>
+              }
+              loading={feedbackStats.isLoading}
+            >
+              <div className="flex items-baseline gap-6">
+                <Statistic
+                  title="Total"
+                  value={feedbackStats.data?.total ?? 0}
+                  valueStyle={{ fontWeight: 700 }}
+                />
+                <Statistic
+                  title="Unread"
+                  value={feedbackStats.data?.unread ?? 0}
+                  valueStyle={{
+                    fontWeight: 700,
+                    color: (feedbackStats.data?.unread ?? 0) > 0 ? "#fa541c" : undefined,
+                  }}
+                />
+              </div>
+              {feedbackStats.data?.latest ? (
+                <div className="mt-3 rounded-lg bg-[var(--card)] p-3 text-sm">
+                  <div className="font-medium">
+                    {feedbackStats.data.latest.name} · {"★".repeat(feedbackStats.data.latest.rating)}
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-[var(--muted)]">
+                    {feedbackStats.data.latest.preview || <em>(no text)</em>}
+                  </div>
+                  <div className="mt-1 text-xs text-[var(--muted)]">
+                    {dayjs(feedbackStats.data.latest.createdAt).format("MMM D, YYYY h:mm A")}
+                  </div>
+                </div>
+              ) : (
+                <Typography.Text type="secondary">No feedback yet.</Typography.Text>
+              )}
+            </Card>
+          </Link>
+        </Col>
       </Row>
 
       <Row gutter={[16, 16]}>
