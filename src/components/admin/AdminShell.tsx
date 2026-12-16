@@ -6,17 +6,39 @@ import type { ReactNode } from "react";
 import { Button, Layout, Menu, Typography } from "antd";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
-const nav = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/courses", label: "Courses" },
-  { href: "/teachers", label: "Teachers" },
-  { href: "/schedule", label: "Schedule" },
-  { href: "/faqs", label: "FAQs" },
-  { href: "/homework", label: "Homework" },
-  { href: "/tests", label: "Tests" },
-  { href: "/feedback", label: "Feedback" },
-  { href: "/audit", label: "Audit log" },
+const groups = [
+  { label: "Overview", items: [{ href: "/dashboard", label: "Dashboard" }] },
+  {
+    label: "Classes",
+    items: [
+      { href: "/live", label: "Live classes" },
+      { href: "/leaderboard", label: "Leaderboard" },
+      { href: "/schedule", label: "Schedule" },
+      { href: "/teachers", label: "Teachers" },
+    ],
+  },
+  {
+    label: "Students & parents",
+    items: [
+      { href: "/students", label: "Students" },
+      { href: "/doubts", label: "Doubts" },
+      { href: "/notices", label: "Notices" },
+      { href: "/meetings", label: "Parent meetings" },
+      { href: "/feedback", label: "Feedback" },
+    ],
+  },
+  {
+    label: "Content",
+    items: [
+      { href: "/courses", label: "Courses" },
+      { href: "/homework", label: "Homework" },
+      { href: "/tests", label: "Tests" },
+      { href: "/faqs", label: "FAQs" },
+    ],
+  },
+  { label: "System", items: [{ href: "/audit", label: "Audit log" }] },
 ];
+const nav = groups.flatMap((g) => g.items);
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -50,9 +72,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <Menu
               mode="inline"
               selectedKeys={[selected]}
-              items={nav.map((n) => ({
-                key: n.href,
-                label: <Link href={n.href}>{n.label}</Link>,
+              items={groups.map((g) => ({
+                key: g.label,
+                type: "group",
+                label: g.label,
+                children: g.items.map((n) => ({ key: n.href, label: <Link href={n.href}>{n.label}</Link> })),
               }))}
             />
           </div>

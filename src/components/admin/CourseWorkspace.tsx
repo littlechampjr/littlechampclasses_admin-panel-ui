@@ -24,6 +24,7 @@ import {
 import dayjs from "dayjs";
 import { ApiError } from "@/lib/api/http";
 import { adminApi } from "@/lib/api/adminApi";
+import { SessionsPanel } from "@/components/admin/SessionsPanel";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Props = { courseId: string };
@@ -37,7 +38,6 @@ export function CourseWorkspace({ courseId }: Props) {
   const [outlineDraft, setOutlineDraft] = useState<string | null>(null);
   const [couponDraft, setCouponDraft] = useState<string | null>(null);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
-  const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [teacherModalOpen, setTeacherModalOpen] = useState(false);
   const [teacherPickForm] = Form.useForm();
@@ -76,12 +76,6 @@ export function CourseWorkspace({ courseId }: Props) {
     queryKey: ["admin", "batches", courseId],
     queryFn: () => adminApi.batchesList(token!, courseId),
     enabled: Boolean(token && courseId),
-  });
-
-  const sessionsQ = useQuery({
-    queryKey: ["admin", "sessions", selectedBatchId],
-    queryFn: () => adminApi.sessionsList(token!, selectedBatchId!),
-    enabled: Boolean(token && selectedBatchId),
   });
 
   const remoteOutlineStr = useMemo(() => {
@@ -187,17 +181,6 @@ export function CourseWorkspace({ courseId }: Props) {
       message.success("Batch created");
       setBatchModalOpen(false);
       void qc.invalidateQueries({ queryKey: ["admin", "batches", courseId] });
-    },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : "Failed"),
-  });
-
-  const createSession = useMutation({
-    mutationFn: ({ batchId, body }: { batchId: string; body: Record<string, unknown> }) =>
-      adminApi.sessionCreate(token!, batchId, body),
-    onSuccess: () => {
-      message.success("Session created");
-      setSessionModalOpen(false);
-      void qc.invalidateQueries({ queryKey: ["admin", "sessions", selectedBatchId] });
     },
     onError: (e) => message.error(e instanceof ApiError ? e.message : "Failed"),
   });
@@ -465,9 +448,6 @@ export function CourseWorkspace({ courseId }: Props) {
               <Card loading={batchesQ.isLoading}>
                 <Space className="mb-3">
                   <Button onClick={() => setBatchModalOpen(true)}>New batch</Button>
-                  <Button disabled={!selectedBatchId} onClick={() => setSessionModalOpen(true)}>
-                    New session
-                  </Button>
                 </Space>
                 <Typography.Text type="secondary">
                   Select a batch row to load sessions for that batch.
@@ -503,46 +483,7 @@ export function CourseWorkspace({ courseId }: Props) {
                   ]}
                 />
 
-                {selectedBatchId ? (
-                  <Card className="mt-4" title="Sessions" loading={sessionsQ.isLoading}>
-                    <Table
-                      bordered
-                      rowKey="id"
-                      dataSource={sessionsQ.data?.sessions ?? []}
-                      pagination={false}
-                      columns={[
-                        { title: "Title", dataIndex: "title" },
-                        { title: "Subject", dataIndex: "subject" },
-                        {
-                          title: "Starts",
-                          dataIndex: "startsAt",
-                          render: (v: string) => new Date(v).toLocaleString(),
-                        },
-                        { title: "Meet", dataIndex: "meetUrl", ellipsis: true },
-                        {
-                          title: "",
-                          render: (_, row) => (
-                            <Button
-                              type="link"
-                              danger
-                              onClick={() =>
-                                modal.confirm({
-                                  title: "Delete session?",
-                                  onOk: () =>
-                                    adminApi.sessionDelete(token!, String(row.id)).then(() => {
-                                      void qc.invalidateQueries({ queryKey: ["admin", "sessions", selectedBatchId] });
-                                    }),
-                                })
-                              }
-                            >
-                              Delete
-                            </Button>
-                          ),
-                        },
-                      ]}
-                    />
-                  </Card>
-                ) : null}
+                {selectedBatchId ? <SessionsPanel key={selectedBatchId} batchId={selectedBatchId} /> : null}
 
                 <Modal
                   title="New batch"
@@ -575,52 +516,6 @@ export function CourseWorkspace({ courseId }: Props) {
                       <Switch />
                     </Form.Item>
                     <Button type="primary" htmlType="submit" loading={createBatch.isPending}>
-                      Create
-                    </Button>
-                  </Form>
-                </Modal>
-
-                <Modal
-                  title="New session"
-                  open={sessionModalOpen}
-                  onCancel={() => setSessionModalOpen(false)}
-                  footer={null}
-                >
-                  <Form
-                    layout="vertical"
-                    onFinish={(values) =>
-                      createSession.mutate({
-                        batchId: selectedBatchId!,
-                        body: {
-                          title: values.title,
-                          subject: values.subject,
-                          startsAt: (values.startsAt as dayjs.Dayjs).toISOString(),
-                          durationMinutes: values.durationMinutes,
-                          meetUrl: values.meetUrl,
-                          teacher: values.teacher || null,
-                        },
-                      })
-                    }
-                  >
-                    <Form.Item name="title" label="Title" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
-                    <Form.Item name="subject" label="Subject" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
-                    <Form.Item name="startsAt" label="Starts" rules={[{ required: true }]}>
-                      <DatePicker showTime className="w-full" />
-                    </Form.Item>
-                    <Form.Item name="durationMinutes" label="Duration (minutes)" rules={[{ required: true }]}>
-                      <InputNumber min={1} className="w-full" />
-                    </Form.Item>
-                    <Form.Item name="meetUrl" label="Meet URL">
-                      <Input />
-                    </Form.Item>
-                    <Form.Item name="teacher" label="Teacher ID (optional)">
-                      <Input placeholder="Mongo ObjectId" />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit" loading={createSession.isPending}>
                       Create
                     </Button>
                   </Form>

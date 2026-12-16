@@ -33,6 +33,7 @@ type TeacherRow = {
   highlights: string[];
   displayOrder: number;
   isActive: boolean;
+  phone: string;
 };
 
 type FormValues = {
@@ -44,6 +45,7 @@ type FormValues = {
   highlights?: string[];
   displayOrder?: number;
   isActive?: boolean;
+  phone?: string;
 };
 
 export default function TeachersPage() {
@@ -78,6 +80,7 @@ export default function TeachersPage() {
         highlights: editing.highlights?.length ? editing.highlights : [""],
         displayOrder: editing.displayOrder ?? 0,
         isActive: editing.isActive,
+        phone: editing.phone,
       });
       setImageUrl(editing.imageUrl ?? "");
     } else {
@@ -169,6 +172,7 @@ export default function TeachersPage() {
       highlights,
       displayOrder: values.displayOrder ?? 0,
       isActive: values.isActive ?? true,
+      phone: values.phone ?? "",
     };
     if (editing) {
       patch.mutate({ id: editing.id, body });
@@ -225,6 +229,7 @@ export default function TeachersPage() {
             ),
           },
           { title: "Name", dataIndex: "name" },
+          { title: "Studio mobile", dataIndex: "phone", width: 150, render: (v: string) => v || "–" },
           {
             title: "Tagline",
             dataIndex: "modalTagline",
@@ -278,6 +283,15 @@ export default function TeachersPage() {
         <Form layout="vertical" form={form} onFinish={onSubmit}>
           <Form.Item name="name" label="Name" rules={[{ required: true }]}>
             <Input placeholder="e.g. Shubham Sir" />
+          </Form.Item>
+
+          <Form.Item
+            name="phone"
+            label="Mobile number for the teacher studio"
+            extra="The teacher signs in to take live classes with this number. It is never shown to the public."
+            rules={[{ pattern: /^[6-9]\d{9}$/, message: "Enter a 10-digit mobile number" }]}
+          >
+            <Input prefix="+91" inputMode="numeric" maxLength={10} />
           </Form.Item>
 
           <Form.Item label="Photo">

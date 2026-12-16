@@ -7,6 +7,33 @@ export async function adminLogin(body: { email: string; password: string }) {
   );
 }
 
+export type AdminSession = {
+  id: string;
+  title: string;
+  subject: string;
+  startsAt: string;
+  durationMinutes: number;
+  teacher: string | null;
+  teacherName: string;
+  meetUrl: string;
+  phase: "upcoming" | "lobby" | "live" | "ended";
+  heldInStudio: boolean;
+};
+
+export type SessionReport = {
+  polls: number;
+  attended: number;
+  averageRating: number | null;
+  students: {
+    userId: string;
+    name: string;
+    attended: boolean;
+    minutes: number;
+    correct: number;
+    rating: number | null;
+  }[];
+};
+
 /** Authenticated helpers — pass Bearer token from `useAdminAuth()`. */
 export const adminApi = {
   metricsSummary: (token: string) =>
@@ -166,7 +193,7 @@ export const adminApi = {
     apiFetch<{ ok: boolean }>(`/api/admin/batches/${batchId}`, { method: "DELETE", token }),
 
   sessionsList: (token: string, batchId: string) =>
-    apiFetch<{ sessions: Record<string, unknown>[] }>(`/api/admin/batches/${batchId}/sessions`, { token }),
+    apiFetch<{ sessions: AdminSession[] }>(`/api/admin/batches/${batchId}/sessions`, { token }),
 
   sessionCreate: (token: string, batchId: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>(`/api/admin/batches/${batchId}/sessions`, {
@@ -185,8 +212,8 @@ export const adminApi = {
   sessionDelete: (token: string, sessionId: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/sessions/${sessionId}`, { method: "DELETE", token }),
 
-  teachersList: (token: string, page: number, search?: string) => {
-    const q = new URLSearchParams({ page: String(page), limit: "20" });
+  teachersList: (token: string, page: number, search?: string, limit = 20) => {
+    const q = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (search) q.set("search", search);
     return apiFetch<{
       total: number;
@@ -200,6 +227,7 @@ export const adminApi = {
         highlights: string[];
         displayOrder: number;
         isActive: boolean;
+        phone: string;
       }[];
     }>(`/api/admin/teachers?${q}`, { token });
   },
