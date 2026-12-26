@@ -1,255 +1,279 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Card, Col, Row, Statistic, Table, Typography } from "antd";
+import { Button, Segmented, Skeleton, Tooltip } from "antd";
+import {
+  ArrowRightOutlined,
+  CalendarOutlined,
+  PhoneOutlined,
+  RiseOutlined,
+  ShoppingCartOutlined,
+  TeamOutlined,
+  UserAddOutlined,
+  VideoCameraOutlined,
+} from "@ant-design/icons";
 import dayjs from "dayjs";
 import { adminApi } from "@/lib/api/adminApi";
+import { Ago, EmptyState, LoadError, PageHeader, Panel, PayStatusTag, PhaseTag, PhoneLink, StatCard, inr } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
-const inr = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+type Range = "today" | "last7" | "last30";
+
+function greeting() {
+  const h = dayjs().hour();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+/** Daily bars for the last 30 days, drawn in plain SVG-free divs so they stay crisp and fast. */
+function Bars({ points, format }: { points: { date: string; value: number }[]; format: (n: number) => string }) {
+  const max = Math.max(1, ...points.map((p) => p.value));
+  if (points.every((p) => p.value === 0)) return <EmptyState title="Nothing yet in the last 30 days" />;
+  return (
+    <div className="flex h-40 items-end gap-[3px]">
+      {points.map((p) => (
+        <Tooltip key={p.date} title={`${dayjs(p.date).format("ddd D MMM")}: ${format(p.value)}`}>
+          <div className="flex h-full flex-1 items-end">
+            <div
+              className="w-full rounded-t bg-gradient-to-t from-orange-500 to-amber-400 transition hover:from-orange-600"
+              style={{ height: `${Math.max(p.value ? 4 : 1, (p.value / max) * 100)}%`, opacity: p.value ? 1 : 0.25 }}
+            />
+          </div>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
+function last30(points: { date: string; v: number }[]) {
+  const by = new Map(points.map((p) => [p.date, p.v]));
+  return Array.from({ length: 30 }, (_, i) => {
+    const d = dayjs().subtract(29 - i, "day").format("YYYY-MM-DD");
+    return { date: d, value: by.get(d) ?? 0 };
+  });
+}
 
 export default function DashboardPage() {
-  const { token } = useAdminAuth();
-  const range = useMemo(() => {
-    const to = new Date();
-    const from = new Date();
-    from.setDate(from.getDate() - 30);
-    return { from: from.toISOString(), to: to.toISOString() };
-  }, []);
+  const { token, admin } = useAdminAuth();
+  const [range, setRange] = useState<Range>("last7");
+  const window30 = useMemo(() => ({ from: dayjs().subtract(29, "day").startOf("day").toISOString(), to: dayjs().endOf("day").toISOString() }), []);
 
-  const summary = useQuery({
-    queryKey: ["admin", "metrics", "summary"],
-    queryFn: () => adminApi.metricsSummary(token!),
-    enabled: Boolean(token),
+  const overview = useQuery({
+    queryKey: ["admin", "metrics", "overview"],
+    queryFn: () => adminApi.overview(token!),
+    refetchInterval: 30_000,
   });
-
-  const enroll = useQuery({
-    queryKey: ["admin", "metrics", "enroll", range.from, range.to],
-    queryFn: () => adminApi.enrollSeries(token!, range.from, range.to),
-    enabled: Boolean(token),
-  });
-
   const revenue = useQuery({
-    queryKey: ["admin", "metrics", "revenue", range.from, range.to],
-    queryFn: () => adminApi.revenueSeries(token!, range.from, range.to),
-    enabled: Boolean(token),
+    queryKey: ["admin", "metrics", "revenue", window30.from],
+    queryFn: () => adminApi.revenueSeries(token!, window30.from, window30.to),
+  });
+  const enroll = useQuery({
+    queryKey: ["admin", "metrics", "enroll", window30.from],
+    queryFn: () => adminApi.enrollSeries(token!, window30.from, window30.to),
   });
 
-  const recentEnroll = useQuery({
-    queryKey: ["admin", "activity", "enroll"],
-    queryFn: () => adminApi.recentEnrollments(token!),
-    enabled: Boolean(token),
-  });
-
-  const recentPay = useQuery({
-    queryKey: ["admin", "activity", "pay"],
-    queryFn: () => adminApi.recentPayments(token!),
-    enabled: Boolean(token),
-  });
-
-  const feedbackStats = useQuery({
-    queryKey: ["admin", "feedback", "stats"],
-    queryFn: () => adminApi.feedbackStats(token!),
-    enabled: Boolean(token),
-    refetchInterval: 60_000,
-  });
+  const o = overview.data;
+  const sales = o?.sales[range];
+  const rangeLabel = { today: "today", last7: "last 7 days", last30: "last 30 days" }[range];
+  const live = o?.classesToday.filter((c) => c.phase === "live") ?? [];
+  const noTeacher = o?.classesToday.filter((c) => !c.hasTeacher && c.phase !== "ended") ?? [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <Typography.Title level={2} className="!mb-1">
-            Dashboard
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            Tables below cover the last 30 days (rolling window). Charts can be added later from the same
-            endpoints.
-          </Typography.Text>
-        </div>
+    <div>
+      <PageHeader
+        title={`${greeting()}${admin?.email ? `, ${admin.email.split("@")[0]}` : ""} 👋`}
+        hint={`Here is Little Champ Junior today, ${dayjs().format("dddd D MMMM")}.`}
+      >
+        <Segmented<Range>
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: "today", label: "Today" },
+            { value: "last7", label: "7 days" },
+            { value: "last30", label: "30 days" },
+          ]}
+        />
+      </PageHeader>
+      <LoadError error={overview.error} />
+
+      {live.length ? (
+        <Link href={`/live/${live[0]!.id}`} className="mb-5 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 px-5 py-3 text-white shadow-lg shadow-orange-500/20">
+          <span className="relative flex size-3">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
+            <span className="relative inline-flex size-3 rounded-full bg-white" />
+          </span>
+          <span className="font-semibold">
+            {live.length === 1 ? `Live now: ${live[0]!.subject} · ${live[0]!.title}` : `${live.length} classes are live right now`}
+          </span>
+          <span className="ml-auto text-sm opacity-90">
+            Watch <ArrowRightOutlined />
+          </span>
+        </Link>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard label="Live now" value={o?.liveNow ?? 0} icon={<VideoCameraOutlined />} tone="red" href="/live" loading={overview.isLoading} />
+        <StatCard
+          label="Classes today"
+          value={o?.classesToday.length ?? 0}
+          hint={noTeacher.length ? `${noTeacher.length} without a teacher` : "All have a teacher"}
+          icon={<CalendarOutlined />}
+          tone="blue"
+          href="/live"
+          loading={overview.isLoading}
+        />
+        <StatCard
+          label="Calls due"
+          value={o?.leads.dueToday ?? 0}
+          hint={o?.leads.overdue ? `${o.leads.overdue} overdue` : "Nothing overdue"}
+          icon={<PhoneOutlined />}
+          tone="orange"
+          href="/leads?due=today"
+          loading={overview.isLoading}
+        />
+        <StatCard label="New leads today" value={o?.leads.newToday ?? 0} hint={`${o?.leads.byCallStatus.new ?? 0} not called yet`} icon={<UserAddOutlined />} tone="violet" href="/leads" loading={overview.isLoading} />
+        <StatCard
+          label={`Revenue · ${rangeLabel}`}
+          value={inr(sales?.revenueRupees ?? 0)}
+          hint={`${sales?.demoBookings ?? 0} demos · ${sales?.programSales ?? 0} programs`}
+          icon={<RiseOutlined />}
+          tone="green"
+          loading={overview.isLoading}
+        />
+        <StatCard
+          label="Students"
+          value={(o?.students.total ?? 0).toLocaleString("en-IN")}
+          hint={`+${o?.students.newToday ?? 0} today · +${o?.students.new7 ?? 0} this week`}
+          icon={<TeamOutlined />}
+          tone="slate"
+          href="/students"
+          loading={overview.isLoading}
+        />
       </div>
 
-      <Row gutter={[16, 16]}>
-        {[
-          { title: "Total users", value: summary.data?.totalUsers },
-          { title: "Paid users", value: summary.data?.paidUsers },
-          { title: "Unpaid users", value: summary.data?.unpaidUsers },
-          { title: "Demo enrolled", value: summary.data?.demoEnrolledUsers },
-          { title: "Active courses", value: summary.data?.activeCourses },
-        ].map((c) => (
-          <Col xs={24} sm={12} md={8} lg={6} key={c.title}>
-            <Card bordered className="shadow-sm">
-              <Statistic
-                title={c.title}
-                value={c.value ?? "—"}
-                loading={summary.isLoading}
-                valueStyle={{ fontWeight: 700, fontSize: 26 }}
-              />
-            </Card>
-          </Col>
-        ))}
-      </Row>
-
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={12} lg={8}>
-          <Link href="/feedback" className="block">
-            <Card
-              bordered
-              hoverable
-              className="shadow-sm"
-              title={
-                <span className="flex items-center gap-2">
-                  New feedback received
-                  {(feedbackStats.data?.unread ?? 0) > 0 ? (
-                    <Badge count={feedbackStats.data!.unread} overflowCount={99} />
-                  ) : null}
-                </span>
+      <div className="mt-5 grid gap-5 xl:grid-cols-5">
+        <Panel
+          className="xl:col-span-3"
+          title="Today's classes"
+          extra={
+            <Link href="/schedule">
+              <Button size="small" type="link">
+                Schedule <ArrowRightOutlined />
+              </Button>
+            </Link>
+          }
+          bodyClassName="p-2"
+        >
+          {overview.isLoading ? (
+            <Skeleton active className="p-3" />
+          ) : o?.classesToday.length ? (
+            <ul className="divide-y divide-slate-100">
+              {o.classesToday.map((c) => (
+                <li key={c.id}>
+                  <Link href={`/live/${c.id}`} className="flex items-center gap-4 rounded-xl px-3 py-2.5 hover:bg-orange-50/60">
+                    <div className="w-16 shrink-0 text-center">
+                      <div className="text-sm font-bold tabular-nums text-slate-800">{dayjs(c.startsAt).format("h:mm")}</div>
+                      <div className="text-[11px] uppercase text-slate-500">{dayjs(c.startsAt).format("A")}</div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold text-slate-800">
+                        {c.subject} · {c.title}
+                      </div>
+                      <div className="truncate text-xs text-slate-500">
+                        {c.batch} · {c.durationMinutes} min ·{" "}
+                        {c.teacherName ? c.teacherName : <span className="font-medium text-amber-600">No teacher assigned</span>}
+                      </div>
+                    </div>
+                    <PhaseTag phase={c.phase} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              title="No classes today"
+              hint="Plan classes from a course's Schedule tab."
+              action={
+                <Link href="/courses">
+                  <Button type="primary">Open courses</Button>
+                </Link>
               }
-              loading={feedbackStats.isLoading}
-            >
-              <div className="flex items-baseline gap-6">
-                <Statistic
-                  title="Total"
-                  value={feedbackStats.data?.total ?? 0}
-                  valueStyle={{ fontWeight: 700 }}
-                />
-                <Statistic
-                  title="Unread"
-                  value={feedbackStats.data?.unread ?? 0}
-                  valueStyle={{
-                    fontWeight: 700,
-                    color: (feedbackStats.data?.unread ?? 0) > 0 ? "#fa541c" : undefined,
-                  }}
-                />
-              </div>
-              {feedbackStats.data?.latest ? (
-                <div className="mt-3 rounded-lg bg-[var(--card)] p-3 text-sm">
-                  <div className="font-medium">
-                    {feedbackStats.data.latest.name} · {"★".repeat(feedbackStats.data.latest.rating)}
-                  </div>
-                  <div className="mt-1 line-clamp-2 text-[var(--muted)]">
-                    {feedbackStats.data.latest.preview || <em>(no text)</em>}
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--muted)]">
-                    {dayjs(feedbackStats.data.latest.createdAt).format("MMM D, YYYY h:mm A")}
-                  </div>
-                </div>
-              ) : (
-                <Typography.Text type="secondary">No feedback yet.</Typography.Text>
-              )}
-            </Card>
-          </Link>
-        </Col>
-      </Row>
+            />
+          )}
+        </Panel>
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <Card title="Enrollments (daily)" bordered className="shadow-sm">
-            <Table
-              bordered
-              size="small"
-              pagination={false}
-              loading={enroll.isLoading}
-              dataSource={enroll.data?.points ?? []}
-              rowKey="date"
-              scroll={{ x: "max-content" }}
-              columns={[
-                { title: "Date", dataIndex: "date", width: 120 },
-                { title: "New enrollments", dataIndex: "count", align: "right" as const },
-              ]}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Revenue (daily)" bordered className="shadow-sm">
-            <Table
-              bordered
-              size="small"
-              pagination={false}
-              loading={revenue.isLoading}
-              dataSource={revenue.data?.points ?? []}
-              rowKey="date"
-              scroll={{ x: "max-content" }}
-              columns={[
-                { title: "Date", dataIndex: "date", width: 120 },
-                {
-                  title: "Paid (INR)",
-                  dataIndex: "amountRupees",
-                  align: "right" as const,
-                  render: (v: number) => inr.format(Number(v) || 0),
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-      </Row>
+        <Panel
+          className="xl:col-span-2"
+          title="Latest demo bookings"
+          extra={
+            <Link href="/leads">
+              <Button size="small" type="link">
+                All leads <ArrowRightOutlined />
+              </Button>
+            </Link>
+          }
+          bodyClassName="p-2"
+        >
+          {overview.isLoading ? (
+            <Skeleton active className="p-3" />
+          ) : o?.recentLeads.length ? (
+            <ul className="divide-y divide-slate-100">
+              {o.recentLeads.map((l) => (
+                <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <div className="grid size-9 shrink-0 place-items-center rounded-full bg-orange-100 font-bold text-orange-600">
+                    {(l.childName || "?").slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-slate-800">
+                      {l.childName || "New family"} <span className="font-normal text-slate-500">· Class {l.grade}</span>
+                    </div>
+                    <div className="truncate text-xs text-slate-500">
+                      <PhoneLink phone={l.phone} /> · {l.course}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <PayStatusTag status={l.payStatus} />
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      <Ago at={l.createdAt} />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState title="No bookings yet" />
+          )}
+        </Panel>
+      </div>
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <Card title="Recent enrollments" bordered className="shadow-sm">
-            <Table
-              bordered
-              size="small"
-              loading={recentEnroll.isLoading}
-              dataSource={recentEnroll.data?.items ?? []}
-              rowKey="id"
-              pagination={false}
-              scroll={{ x: "max-content" }}
-              columns={[
-                {
-                  title: "When",
-                  dataIndex: "createdAt",
-                  width: 168,
-                  render: (v: string) => dayjs(v).format("MMM D, YYYY h:mm A"),
-                },
-                { title: "Phone", dataIndex: "userPhone", width: 140 },
-                { title: "Course", dataIndex: "courseTitle", ellipsis: true },
-              ]}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Recent payments" bordered className="shadow-sm">
-            <Table
-              bordered
-              size="small"
-              loading={recentPay.isLoading}
-              dataSource={recentPay.data?.items ?? []}
-              rowKey="id"
-              pagination={false}
-              scroll={{ x: "max-content" }}
-              columns={[
-                {
-                  title: "When",
-                  dataIndex: "createdAt",
-                  width: 168,
-                  render: (v: string) => dayjs(v).format("MMM D, YYYY h:mm A"),
-                },
-                { title: "Phone", dataIndex: "userPhone", width: 140 },
-                {
-                  title: "Course",
-                  dataIndex: "courseTitle",
-                  ellipsis: true,
-                  width: 220,
-                },
-                {
-                  title: "Amount",
-                  dataIndex: "amountRupees",
-                  width: 120,
-                  align: "right" as const,
-                  render: (v: number) => inr.format(Number(v) || 0),
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-      </Row>
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <Panel
+          title="Money in · last 30 days"
+          extra={<span className="text-sm font-semibold text-slate-700">{inr(o?.sales.last30.revenueRupees ?? 0)}</span>}
+        >
+          {revenue.isLoading ? (
+            <Skeleton active />
+          ) : (
+            <Bars points={last30((revenue.data?.points ?? []).map((p) => ({ date: p.date, v: p.amountRupees })))} format={inr} />
+          )}
+          <div className="mt-2 text-xs text-slate-500">Program purchases. Demo bookings are counted in the revenue card above.</div>
+        </Panel>
+        <Panel
+          title="New program joins · last 30 days"
+          extra={
+            <span className="text-sm text-slate-600">
+              <ShoppingCartOutlined /> {o?.students.activeEnrollments ?? 0} active enrolments
+            </span>
+          }
+        >
+          {enroll.isLoading ? (
+            <Skeleton active />
+          ) : (
+            <Bars points={last30((enroll.data?.points ?? []).map((p) => ({ date: p.date, v: p.count })))} format={(n) => `${n} joined`} />
+          )}
+        </Panel>
+      </div>
     </div>
   );
 }

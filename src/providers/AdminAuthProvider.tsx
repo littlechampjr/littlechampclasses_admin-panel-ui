@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { ADMIN_UNAUTHORIZED_EVENT } from "@/lib/api/http";
 
 const STORAGE_KEY = "lcc_admin_jwt";
 
@@ -104,6 +105,11 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     emitSessionChange();
   }, []);
+
+  useEffect(() => {
+    window.addEventListener(ADMIN_UNAUTHORIZED_EVENT, logout);
+    return () => window.removeEventListener(ADMIN_UNAUTHORIZED_EVENT, logout);
+  }, [logout]);
 
   const value = useMemo(
     () => ({

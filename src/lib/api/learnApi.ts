@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "./http";
+import { listQuery, type ListParams, type Paged } from "./paging";
 
 /** "bite" = Quick Bites (1–3 min vertical clips), "wonder" = Wonder of the Day. */
 export type FunVideoKind = "bite" | "wonder";
@@ -122,25 +123,15 @@ export function learnApi(token: string) {
   const call = <T>(method: string, path: string, body?: unknown) =>
     apiFetch<T>(`/api/admin${path}`, { method, token, body: body === undefined ? undefined : JSON.stringify(body) });
   return {
-    funVideos: (kind: FunVideoKind) => call<{ videos: FunVideo[] }>("GET", `/learn/fun-videos?kind=${kind}`),
+    funVideos: (params: ListParams & { kind: FunVideoKind }) => call<Paged<FunVideo>>("GET", `/learn/fun-videos?${listQuery(params)}`),
     funVideoCreate: (body: FunVideoInput) => call<{ video: FunVideo }>("POST", "/learn/fun-videos", body),
     funVideoUpdate: (id: string, body: Partial<FunVideoInput>) =>
       call<{ video: FunVideo }>("PATCH", `/learn/fun-videos/${id}`, body),
     funVideoDelete: (id: string) => call<Ok>("DELETE", `/learn/fun-videos/${id}`),
 
-    /** Every daily challenge. The list is paged at 50 on the server, so this walks the pages. */
-    dailyChallenges: async () => {
-      const all: DailyRow[] = [];
-      for (let page = 1; page <= 20; page++) {
-        const res = await call<{ total: number; tests: DailyRow[] }>(
-          "GET",
-          `/tests?${new URLSearchParams({ kind: "daily", page: String(page), limit: "50" })}`,
-        );
-        all.push(...res.tests);
-        if (all.length >= res.total || res.tests.length === 0) break;
-      }
-      return all;
-    },
+    /** Daily challenges, paged; `dailyFrom`/`dailyTo` (YYYY-MM-DD) pick a range of days. */
+    dailyChallenges: (params: ListParams & { when?: "upcoming" | "past" | "all"; dailyFrom?: string; dailyTo?: string }) =>
+      call<Paged<DailyRow>>("GET", `/tests?${listQuery({ ...params, kind: "daily" })}`),
     test: (id: string) => call<{ test: TestDoc }>("GET", `/tests/${id}`),
     testCreate: (body: TestUpsert) => call<{ id: string }>("POST", "/tests", body),
     testReplace: (id: string, body: TestUpsert) => call<Ok>("PUT", `/tests/${id}`, body),

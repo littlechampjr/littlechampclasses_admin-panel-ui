@@ -1,39 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App,
-  Button,
-  Card,
-  DatePicker,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
+import { App, Button, Card, DatePicker, Input, Modal, Popconfirm, Segmented, Select, Space, Table, Tag, Typography } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
 import type { TableRowSelection } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
-import { ApiError } from "@/lib/api/http";
-import { adminApi } from "@/lib/api/adminApi";
-import { getApiBase } from "@/lib/api/http";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { ApiError, downloadFile } from "@/lib/api/http";
+import { adminApi, type FeedbackRow } from "@/lib/api/adminApi";
+import { listQuery } from "@/lib/api/paging";
+import { EmptyState, LoadError, PageHeader, Panel, PhoneLink, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
-type FeedbackRow = {
-  id: string;
-  userId: string | null;
-  name: string;
-  mobileNumber: string;
-  email: string;
-  rating: number;
-  status: "new" | "reviewed";
-  createdAt: string;
-};
+type Filters = { status?: "new" | "reviewed"; rating?: number; from?: string; to?: string };
 
 function Stars({ value }: { value: number }) {
   return (
@@ -49,34 +29,10 @@ export default function FeedbackPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
 
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search, 320);
-  const [status, setStatus] = useState<"new" | "reviewed" | undefined>(undefined);
-  const [rating, setRating] = useState<number | undefined>(undefined);
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [viewId, setViewId] = useState<string | null>(null);
-
-  const queryParams = useMemo(
-    () => ({
-      page,
-      limit: 20,
-      search: debounced || undefined,
-      status,
-      rating,
-      from: range?.[0]?.startOf("day").toISOString(),
-      to: range?.[1]?.endOf("day").toISOString(),
-    }),
-    [page, debounced, status, rating, range],
-  );
-
-  const list = useQuery({
-    queryKey: ["admin", "feedback", "list", queryParams],
-    queryFn: () => adminApi.feedbackList(token!, queryParams),
-    enabled: Boolean(token),
-    placeholderData: (p) => p,
-  });
+  const list = useServerList<FeedbackRow, Filters>(["admin", "feedback", "list"], (p) => adminApi.feedbackList(token!, p));
 
   const detail = useQuery({
     queryKey: ["admin", "feedback", "detail", viewId],
@@ -117,28 +73,12 @@ export default function FeedbackPage() {
 
   async function exportXlsx() {
     if (!token) return;
-    const q = new URLSearchParams();
-    if (queryParams.search) q.set("search", queryParams.search);
-    if (queryParams.status) q.set("status", queryParams.status);
-    if (queryParams.rating) q.set("rating", String(queryParams.rating));
-    if (queryParams.from) q.set("from", queryParams.from);
-    if (queryParams.to) q.set("to", queryParams.to);
+    const { status, rating, from, to } = list.filters;
+    const q = listQuery({ page: 1, limit: 1, search: list.search.trim(), status, rating, from, to });
     try {
-      const res = await fetch(`${getApiBase()}/api/admin/feedback/export?${q}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `feedback-${dayjs().format("YYYY-MM-DD")}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await downloadFile(`/api/admin/feedback/export?${q}`, token, `feedback-${dayjs().format("YYYY-MM-DD")}.xlsx`);
     } catch (e) {
-      message.error(e instanceof Error ? e.message : "Export failed");
+      void message.error(errorText(e));
     }
   }
 
@@ -147,133 +87,86 @@ export default function FeedbackPage() {
     onChange: (keys) => setSelectedIds(keys as string[]),
   };
 
-  const rows = (list.data?.feedbacks ?? []) as FeedbackRow[];
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={2} className="!mb-0">
-          Feedback
-        </Typography.Title>
-        <Space wrap>
-          {selectedIds.length > 0 ? (
-            <Button
-              onClick={() => bulk.mutate({ ids: selectedIds, status: "reviewed" })}
-              loading={bulk.isPending}
-            >
-              Mark {selectedIds.length} as reviewed
-            </Button>
-          ) : null}
-          <Button type="primary" onClick={exportXlsx}>
-            Export to Excel
+    <div>
+      <PageHeader title="Feedback" crumbs={[{ label: "Support" }, { label: "Feedback" }]} hint="Ratings and comments parents send from the app and website.">
+        {selectedIds.length > 0 ? (
+          <Button onClick={() => bulk.mutate({ ids: selectedIds, status: "reviewed" })} loading={bulk.isPending}>
+            Mark {selectedIds.length} as reviewed
           </Button>
-        </Space>
-      </div>
-
-      <Card bordered className="shadow-sm">
-        <Space wrap size={12}>
-          <Input.Search
-            placeholder="Search name, mobile, email"
-            allowClear
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            style={{ width: 280 }}
-          />
-          <Select
-            placeholder="Status"
-            allowClear
-            value={status}
-            onChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-            style={{ width: 140 }}
+        ) : null}
+        <Button icon={<DownloadOutlined />} onClick={exportXlsx}>
+          Export to Excel
+        </Button>
+      </PageHeader>
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+        <Toolbar>
+          <Input.Search placeholder="Name, mobile or email" allowClear className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+          <Segmented
+            value={list.filters.status ?? "all"}
+            onChange={(v) => list.setFilter("status", v === "all" ? undefined : (v as "new" | "reviewed"))}
             options={[
+              { value: "all", label: "All" },
               { value: "new", label: "New" },
               { value: "reviewed", label: "Reviewed" },
             ]}
           />
           <Select
-            placeholder="Rating"
+            placeholder="Any rating"
             allowClear
-            value={rating}
-            onChange={(v) => {
-              setRating(v);
-              setPage(1);
-            }}
-            style={{ width: 140 }}
-            options={[5, 4, 3, 2, 1].map((n) => ({
-              value: n,
-              label: `${"★".repeat(n)} (${n})`,
-            }))}
+            value={list.filters.rating}
+            onChange={(v) => list.setFilter("rating", v)}
+            className="!w-36"
+            options={[5, 4, 3, 2, 1].map((n) => ({ value: n, label: `${"★".repeat(n)} (${n})` }))}
           />
           <DatePicker.RangePicker
-            value={range as [Dayjs | null, Dayjs | null] | null}
+            format="D MMM YYYY"
+            value={range}
             onChange={(v) => {
-              setRange(v as [Dayjs | null, Dayjs | null] | null);
-              setPage(1);
+              setRange(v);
+              list.setFilters({ from: v?.[0]?.startOf("day").toISOString(), to: v?.[1]?.endOf("day").toISOString() });
             }}
           />
-        </Space>
-      </Card>
-
-      <Table<FeedbackRow>
-        bordered
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={rows}
-        rowSelection={rowSelection}
-        onRow={(row) => ({
-          onClick: () => setViewId(row.id),
-          style: { cursor: "pointer" },
-        })}
-        pagination={{
-          current: page,
-          total: list.data?.total ?? 0,
-          pageSize: 20,
-          onChange: setPage,
-          showSizeChanger: false,
-        }}
-        columns={[
-          {
-            title: "ID",
-            dataIndex: "id",
-            width: 90,
-            render: (v: string) => <span className="font-mono text-xs">{v.slice(-8)}</span>,
-          },
-          { title: "Name", dataIndex: "name", ellipsis: true },
-          { title: "Mobile", dataIndex: "mobileNumber", width: 130 },
-          { title: "Email", dataIndex: "email", ellipsis: true },
-          {
-            title: "User ID",
-            dataIndex: "userId",
-            width: 110,
-            render: (v: string | null) =>
-              v ? <span className="font-mono text-xs">{v.slice(-8)}</span> : <em>guest</em>,
-          },
-          {
-            title: "Rating",
-            dataIndex: "rating",
-            width: 130,
-            render: (v: number) => <Stars value={v} />,
-          },
-          {
-            title: "Submitted",
-            dataIndex: "createdAt",
-            width: 180,
-            render: (v: string) => dayjs(v).format("MMM D, YYYY h:mm A"),
-          },
-          {
-            title: "Status",
-            dataIndex: "status",
-            width: 110,
-            render: (v: "new" | "reviewed") =>
-              v === "new" ? <Tag color="orange">New</Tag> : <Tag color="green">Reviewed</Tag>,
-          },
-        ]}
-      />
+        </Toolbar>
+        <Table<FeedbackRow>
+          rowKey="id"
+          loading={list.loading}
+          dataSource={list.items}
+          rowSelection={rowSelection}
+          onRow={(row) => ({ onClick: () => setViewId(row.id), className: "cursor-pointer" })}
+          pagination={{ ...list.pagination, className: "!px-5" }}
+          scroll={{ x: 900 }}
+          locale={{ emptyText: <EmptyState title="No feedback" /> }}
+          columns={[
+            {
+              title: "From",
+              dataIndex: "name",
+              render: (v: string, r) => (
+                <div>
+                  {r.userId ? (
+                    <Link href={`/students/${r.userId}`} onClick={(e) => e.stopPropagation()} className="font-medium">
+                      {v || "No name"}
+                    </Link>
+                  ) : (
+                    <span className="font-medium">{v || "Guest"}</span>
+                  )}
+                  {r.email ? <div className="text-xs text-slate-500">{r.email}</div> : null}
+                </div>
+              ),
+            },
+            { title: "Mobile", dataIndex: "mobileNumber", width: 170, render: (v: string) => (v ? <PhoneLink phone={v} /> : "–") },
+            { title: "Rating", dataIndex: "rating", width: 130, render: (v: number) => <Stars value={v} /> },
+            { title: "Sent", dataIndex: "createdAt", width: 180, render: (v: string) => <When at={v} /> },
+            {
+              title: "Status",
+              dataIndex: "status",
+              width: 110,
+              render: (v: "new" | "reviewed") => (v === "new" ? <Tag color="orange">New</Tag> : <Tag color="green">Reviewed</Tag>),
+            },
+          ]}
+        />
+      </Panel>
 
       <Modal
         title="Feedback details"
@@ -287,7 +180,7 @@ export default function FeedbackPage() {
           <Typography.Text type="secondary">Loading…</Typography.Text>
         ) : (
           <div className="space-y-5">
-            <Card size="small" title="User information" bordered>
+            <Card size="small" title="User information">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="Name" value={detail.data.feedback.name} />
                 <Field label="Mobile" value={detail.data.feedback.mobileNumber} />
@@ -296,13 +189,13 @@ export default function FeedbackPage() {
               </div>
             </Card>
 
-            <Card size="small" title="Rating" bordered>
+            <Card size="small" title="Rating">
               <span className="text-2xl">
                 <Stars value={detail.data.feedback.rating} />
               </span>
             </Card>
 
-            <Card size="small" title="Responses" bordered>
+            <Card size="small" title="Responses">
               <div className="space-y-4">
                 <Response label="Features requested" value={detail.data.feedback.featureSuggestions} />
                 <Response label="Improvements suggested" value={detail.data.feedback.improvementSuggestions} />

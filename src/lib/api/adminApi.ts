@@ -1,4 +1,5 @@
 import { apiFetch } from "./http";
+import { listQuery, type ListParams, type Paged } from "./paging";
 
 export async function adminLogin(body: { email: string; password: string }) {
   return apiFetch<{ token: string; admin: { id: string; email: string; role: string; permissions: string[] } }>(
@@ -18,6 +19,212 @@ export type AdminSession = {
   meetUrl: string;
   phase: "upcoming" | "lobby" | "live" | "ended";
   heldInStudio: boolean;
+  joined: number;
+  hasRecording: boolean;
+};
+
+export type CourseRow = {
+  id: string;
+  title: string;
+  marketingTitle: string;
+  slug: string;
+  status: "draft" | "published";
+  isActive: boolean;
+  tags: string[];
+  track: string;
+  thumbnailUrl: string;
+  pricePaise: number;
+  compareAtPricePaise: number | null;
+  bookDemoEnabled: boolean;
+  isDemo: boolean;
+  purchaseFlowEnabled: boolean;
+  updatedAt: string;
+  batches: number;
+  students: number;
+  faculty: number;
+  upcomingClasses: number;
+};
+
+export type CourseOverview = {
+  batches: number;
+  activeBatches: number;
+  students: number;
+  faculty: number;
+  upcomingClasses: number;
+  classesHeld: number;
+  recordings: number;
+  programSales: number;
+  demoBookingsPaid: number;
+  demoBookingsTotal: number;
+  revenueRupees: number;
+  nextClasses: {
+    id: string;
+    title: string;
+    subject: string;
+    teacherName: string;
+    startsAt: string;
+    durationMinutes: number;
+    batch: string;
+    phase: AdminSession["phase"];
+  }[];
+};
+
+export type BatchRow = {
+  id: string;
+  code: string;
+  startsAt: string;
+  endsAt: string;
+  isActive: boolean;
+  sortOrder: number;
+  students: number;
+  upcomingClasses: number;
+  classes: number;
+};
+
+export type BatchStudent = {
+  enrollmentId: string;
+  userId: string;
+  name: string;
+  phone: string;
+  grade: number | null;
+  status: string;
+  source: string;
+  since: string;
+  classesAttended: number;
+  minutes: number;
+};
+
+export type TeacherRow = {
+  id: string;
+  name: string;
+  imageUrl: string;
+  bioLine: string;
+  subjectExpertise: string[];
+  modalTagline: string;
+  highlights: string[];
+  displayOrder: number;
+  isActive: boolean;
+  phone: string;
+  courses: { courseId: string; course: string; subject: string }[];
+  upcomingClasses: number;
+};
+
+export type TestRow = {
+  id: string;
+  slug: string;
+  title: string;
+  isActive: boolean;
+  recommended: boolean;
+  kind: "test" | "daily";
+  subject: string;
+  grades: number[];
+  dailyOn: string | null;
+  durationMins: number;
+  totalMarks: number;
+  questionCount: number;
+  courseIds: string[];
+  submissions: number;
+  avgAccuracyPct: number | null;
+  updatedAt: string;
+};
+
+export type AssignmentRow = {
+  id: string;
+  courseId: string;
+  course: string;
+  batchId: string | null;
+  batchCode: string;
+  title: string;
+  description: string;
+  dueAt: string;
+  attachmentUrl: string;
+  isActive: boolean;
+};
+
+export type FaqRow = { id: string; question: string; answer: string; courseIds: string[]; isActive: boolean; sortOrder: number };
+
+export type AuditRow = {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  actorEmail: string;
+  summary: string;
+  ip: string;
+  createdAt: string;
+};
+
+export type FeedbackRow = {
+  id: string;
+  userId: string | null;
+  name: string;
+  mobileNumber: string;
+  email: string;
+  rating: number;
+  status: "new" | "reviewed";
+  createdAt: string;
+};
+
+export type LeadSummary = {
+  total: number;
+  newToday: number;
+  dueToday: number;
+  overdue: number;
+  paidToday: number;
+  byCallStatus: Record<string, number>;
+};
+
+export type Overview = {
+  today: string;
+  liveNow: number;
+  classesToday: {
+    id: string;
+    title: string;
+    subject: string;
+    teacherName: string;
+    hasTeacher: boolean;
+    startsAt: string;
+    durationMinutes: number;
+    batch: string;
+    phase: AdminSession["phase"];
+  }[];
+  leads: LeadSummary;
+  sales: Record<"today" | "last7" | "last30", { programSales: number; demoBookings: number; revenueRupees: number }>;
+  students: { total: number; newToday: number; new7: number; activeEnrollments: number };
+  recentLeads: {
+    id: string;
+    kind: "book_demo";
+    phone: string;
+    childName: string;
+    course: string;
+    grade: number;
+    payStatus: string;
+    amountRupees: number;
+    createdAt: string;
+  }[];
+};
+
+export type MaterialRow = {
+  id: string;
+  title: string;
+  subject: string;
+  teacherName: string;
+  startsAt: string;
+  batch: string;
+  heldInStudio: boolean;
+  recordingUrl: string;
+  attachments: { title: string; url: string }[];
+};
+
+export type BulkPlan = {
+  startDate: string;
+  weekdays: number[];
+  time: string;
+  weeks: number;
+  durationMinutes: number;
+  subject: string;
+  title: string;
+  teacher: string | null;
 };
 
 export type SessionReport = {
@@ -44,6 +251,8 @@ export const adminApi = {
       demoEnrolledUsers: number;
       activeCourses: number;
     }>("/api/admin/metrics/summary", { token }),
+
+  overview: (token: string) => apiFetch<Overview>("/api/admin/metrics/overview", { token }),
 
   enrollSeries: (token: string, from: string, to: string) =>
     apiFetch<{ points: { date: string; count: number }[] }>(
@@ -75,34 +284,17 @@ export const adminApi = {
       nextCursor: string | null;
     }>(`/api/admin/activity/recent-payments?limit=15${cursor ? `&cursor=${cursor}` : ""}`, { token }),
 
-  auditLogs: (token: string, cursor?: string) =>
-    apiFetch<{ items: { id: string; action: string; entityType: string; actorEmail: string; summary: string; createdAt: string }[]; nextCursor: string | null }>(
-      `/api/admin/audit-logs?limit=25${cursor ? `&cursor=${cursor}` : ""}`,
-      { token },
-    ),
+  auditLogs: (token: string, params: ListParams) =>
+    apiFetch<Paged<AuditRow> & { entityTypes: string[] }>(`/api/admin/audit-logs?${listQuery(params)}`, { token }),
 
-  coursesList: (token: string, params: { page: number; limit: number; search?: string; status?: string }) => {
-    const q = new URLSearchParams({
-      page: String(params.page),
-      limit: String(params.limit),
-    });
-    if (params.search) q.set("search", params.search);
-    if (params.status) q.set("status", params.status);
-    return apiFetch<{
-      total: number;
-      courses: {
-        id: string;
-        title: string;
-        slug: string;
-        status: string;
-        isActive: boolean;
-        tags: string[];
-        track: string;
-        pricePaise: number;
-        compareAtPricePaise: number | null;
-      }[];
-    }>(`/api/admin/courses?${q}`, { token });
-  },
+  coursesList: (token: string, params: ListParams) =>
+    apiFetch<Paged<CourseRow>>(`/api/admin/courses?${listQuery(params)}`, { token }),
+
+  courseOverview: (token: string, courseId: string) =>
+    apiFetch<CourseOverview>(`/api/admin/courses/${courseId}/overview`, { token }),
+
+  courseMaterials: (token: string, courseId: string, params: ListParams) =>
+    apiFetch<Paged<MaterialRow>>(`/api/admin/courses/${courseId}/materials?${listQuery(params)}`, { token }),
 
   courseGet: (token: string, courseId: string) =>
     apiFetch<{ course: Record<string, unknown> }>(`/api/admin/courses/${courseId}`, { token }),
@@ -169,11 +361,13 @@ export const adminApi = {
       token,
     }),
 
-  batchesList: (token: string, courseId: string) =>
-    apiFetch<{ batches: { id: string; code: string; startsAt: string; endsAt: string; isActive: boolean }[] }>(
-      `/api/admin/courses/${courseId}/batches`,
-      { token },
-    ),
+  batchesList: (token: string, courseId: string, params: ListParams = { page: 1, limit: 100 }) =>
+    apiFetch<Paged<BatchRow>>(`/api/admin/courses/${courseId}/batches?${listQuery(params)}`, { token }),
+
+  batchStudents: (token: string, batchId: string, params: ListParams) =>
+    apiFetch<Paged<BatchStudent> & { classesHeld: number }>(`/api/admin/batches/${batchId}/students?${listQuery(params)}`, {
+      token,
+    }),
 
   batchCreate: (token: string, courseId: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>(`/api/admin/courses/${courseId}/batches`, {
@@ -192,8 +386,15 @@ export const adminApi = {
   batchDelete: (token: string, batchId: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/batches/${batchId}`, { method: "DELETE", token }),
 
-  sessionsList: (token: string, batchId: string) =>
-    apiFetch<{ sessions: AdminSession[] }>(`/api/admin/batches/${batchId}/sessions`, { token }),
+  sessionsList: (token: string, batchId: string, params: ListParams) =>
+    apiFetch<Paged<AdminSession>>(`/api/admin/batches/${batchId}/sessions?${listQuery(params)}`, { token }),
+
+  sessionsBulk: (token: string, batchId: string, body: BulkPlan) =>
+    apiFetch<{ created: number; skipped: number }>(`/api/admin/batches/${batchId}/sessions/bulk`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      token,
+    }),
 
   sessionCreate: (token: string, batchId: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>(`/api/admin/batches/${batchId}/sessions`, {
@@ -212,25 +413,8 @@ export const adminApi = {
   sessionDelete: (token: string, sessionId: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/sessions/${sessionId}`, { method: "DELETE", token }),
 
-  teachersList: (token: string, page: number, search?: string, limit = 20) => {
-    const q = new URLSearchParams({ page: String(page), limit: String(limit) });
-    if (search) q.set("search", search);
-    return apiFetch<{
-      total: number;
-      teachers: {
-        id: string;
-        name: string;
-        imageUrl: string;
-        bioLine: string;
-        subjectExpertise: string[];
-        modalTagline: string;
-        highlights: string[];
-        displayOrder: number;
-        isActive: boolean;
-        phone: string;
-      }[];
-    }>(`/api/admin/teachers?${q}`, { token });
-  },
+  teachersList: (token: string, params: ListParams) =>
+    apiFetch<Paged<TeacherRow>>(`/api/admin/teachers?${listQuery(params)}`, { token }),
 
   teacherCreate: (token: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>("/api/admin/teachers", { method: "POST", body: JSON.stringify(body), token }),
@@ -245,14 +429,7 @@ export const adminApi = {
   teacherDelete: (token: string, id: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/teachers/${id}`, { method: "DELETE", token }),
 
-  faqsList: (token: string, page: number, search?: string) => {
-    const q = new URLSearchParams({ page: String(page), limit: "20" });
-    if (search) q.set("search", search);
-    return apiFetch<{
-      total: number;
-      faqs: { id: string; question: string; answer: string; courseIds: string[]; isActive: boolean }[];
-    }>(`/api/admin/faqs?${q}`, { token });
-  },
+  faqsList: (token: string, params: ListParams) => apiFetch<Paged<FaqRow>>(`/api/admin/faqs?${listQuery(params)}`, { token }),
 
   faqCreate: (token: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>("/api/admin/faqs", { method: "POST", body: JSON.stringify(body), token }),
@@ -268,15 +445,7 @@ export const adminApi = {
     apiFetch<{ ok: boolean }>(`/api/admin/faqs/${id}`, { method: "DELETE", token }),
 
   /** Daily challenges (kind "daily") have their own page, so the Tests list asks for kind "test". */
-  testsList: (token: string, page: number, search?: string, kind?: "test" | "daily") => {
-    const q = new URLSearchParams({ page: String(page), limit: "20" });
-    if (search) q.set("search", search);
-    if (kind) q.set("kind", kind);
-    return apiFetch<{ total: number; tests: { id: string; slug: string; title: string; isActive: boolean }[] }>(
-      `/api/admin/tests?${q}`,
-      { token },
-    );
-  },
+  testsList: (token: string, params: ListParams) => apiFetch<Paged<TestRow>>(`/api/admin/tests?${listQuery(params)}`, { token }),
 
   testGet: (token: string, testId: string) =>
     apiFetch<{ test: Record<string, unknown> }>(`/api/admin/tests/${testId}`, { token }),
@@ -294,20 +463,8 @@ export const adminApi = {
   testDelete: (token: string, testId: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/tests/${testId}`, { method: "DELETE", token }),
 
-  assignmentsList: (token: string, courseId?: string, page = 1) => {
-    const q = new URLSearchParams({ page: String(page), limit: "20" });
-    if (courseId) q.set("courseId", courseId);
-    return apiFetch<{
-      total: number;
-      assignments: {
-        id: string;
-        courseId: string;
-        title: string;
-        dueAt: string;
-        attachmentUrl: string;
-      }[];
-    }>(`/api/admin/assignments?${q}`, { token });
-  },
+  assignmentsList: (token: string, params: ListParams) =>
+    apiFetch<Paged<AssignmentRow>>(`/api/admin/assignments?${listQuery(params)}`, { token }),
 
   assignmentCreate: (token: string, body: Record<string, unknown>) =>
     apiFetch<{ id: string }>("/api/admin/assignments", {
@@ -345,43 +502,8 @@ export const adminApi = {
       } | null;
     }>("/api/admin/feedback/stats", { token }),
 
-  feedbackList: (
-    token: string,
-    params: {
-      page: number;
-      limit?: number;
-      search?: string;
-      status?: "new" | "reviewed";
-      rating?: number;
-      from?: string;
-      to?: string;
-    },
-  ) => {
-    const q = new URLSearchParams({
-      page: String(params.page),
-      limit: String(params.limit ?? 20),
-    });
-    if (params.search) q.set("search", params.search);
-    if (params.status) q.set("status", params.status);
-    if (params.rating) q.set("rating", String(params.rating));
-    if (params.from) q.set("from", params.from);
-    if (params.to) q.set("to", params.to);
-    return apiFetch<{
-      total: number;
-      page: number;
-      limit: number;
-      feedbacks: {
-        id: string;
-        userId: string | null;
-        name: string;
-        mobileNumber: string;
-        email: string;
-        rating: number;
-        status: "new" | "reviewed";
-        createdAt: string;
-      }[];
-    }>(`/api/admin/feedback?${q}`, { token });
-  },
+  feedbackList: (token: string, params: ListParams) =>
+    apiFetch<Paged<FeedbackRow>>(`/api/admin/feedback?${listQuery(params)}`, { token }),
 
   feedbackGet: (token: string, id: string) =>
     apiFetch<{

@@ -1,40 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Segmented, Space } from "antd";
-import { BatchSelect, LoadError, PageHeader, RankTable, useManageApi } from "@/components/admin/shared";
+import { Segmented } from "antd";
+import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, RankTable, Toolbar, useManageApi, useServerList } from "@/components/admin/shared";
+import type { Rank } from "@/lib/api/manageApi";
 
 export default function LeaderboardPage() {
   const api = useManageApi();
   const [batchId, setBatchId] = useState<string | null>(null);
-  const [days, setDays] = useState<7 | 30>(7);
-  const board = useQuery({
-    queryKey: ["admin", "leaderboard", batchId, days],
-    queryFn: () => api.leaderboard(batchId!, days),
+  const list = useServerList<Rank, { days: 7 | 30 }>(["admin", "leaderboard", batchId], (p) => api.leaderboard(batchId!, p), {
+    initialFilters: { days: 7 },
     enabled: Boolean(batchId),
   });
+  const polls = (list.query.data as { totalPolls?: number } | undefined)?.totalPolls ?? 0;
   return (
-    <div className="space-y-4">
-      <PageHeader title="Leaderboard" hint="The same ranks students see in the app, from poll answers in live classes.">
-        <Space wrap>
-          <BatchSelect value={batchId} onChange={setBatchId} style={{ width: 340 }} />
+    <div>
+      <PageHeader
+        title="Leaderboard"
+        crumbs={[{ label: "Engagement" }, { label: "Leaderboard" }]}
+        hint="The same ranks children see in the app, from poll answers in live classes."
+      />
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+        <Toolbar>
+          <BatchSelect value={batchId} onChange={(v) => setBatchId(v as string)} className="!w-80" />
           <Segmented<7 | 30>
-            value={days}
-            onChange={setDays}
+            value={list.filters.days}
+            onChange={(v) => list.setFilter("days", v)}
             options={[
               { label: "Last 7 days", value: 7 },
               { label: "Last 30 days", value: 30 },
             ]}
           />
-        </Space>
-      </PageHeader>
-      <LoadError error={board.error} />
-      <RankTable
-        rows={board.data?.top ?? []}
-        loading={board.isLoading}
-        empty={batchId ? "No poll answers in this period" : "Choose a batch to see its ranks"}
-      />
+          {batchId ? <span className="ml-auto text-xs text-slate-500">{polls} polls in this period</span> : null}
+        </Toolbar>
+        {batchId ? (
+          <RankTable
+            rows={list.items}
+            loading={list.loading}
+            empty="No poll answers in this period"
+            pagination={{ ...list.pagination, className: "!px-5" }}
+          />
+        ) : (
+          <EmptyState title="Choose a batch to see its ranks" />
+        )}
+      </Panel>
     </div>
   );
 }

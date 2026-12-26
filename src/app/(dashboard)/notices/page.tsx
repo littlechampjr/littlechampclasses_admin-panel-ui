@@ -1,35 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Form, Input, Modal, Popconfirm, Table, Tag } from "antd";
-import dayjs from "dayjs";
-import { BatchSelect, LoadError, PageHeader, useAction, useManageApi } from "@/components/admin/shared";
+import { Button, Form, Input, Modal, Popconfirm, Segmented, Table, Tag } from "antd";
+import { PlusOutlined } from "@ant-design/icons";
+import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, Toolbar, When, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import type { NoticeRow } from "@/lib/api/manageApi";
 
 export default function NoticesPage() {
   const api = useManageApi();
   const action = useAction(["admin", "notices"]);
   const [writing, setWriting] = useState(false);
   const [form] = Form.useForm<{ title: string; body: string; batchId?: string }>();
-  const list = useQuery({ queryKey: ["admin", "notices"], queryFn: () => api.notices() });
+  const list = useServerList<NoticeRow, { audience?: "everyone" | "batch"; batchId?: string }>(["admin", "notices"], (p) => api.notices(p));
   return (
-    <div className="space-y-4">
-      <PageHeader title="Notices" hint="Messages shown under the bell in the app for 60 days.">
-        <Button type="primary" onClick={() => setWriting(true)}>
+    <div>
+      <PageHeader title="Notices" crumbs={[{ label: "Engagement" }, { label: "Notices" }]} hint="Messages shown under the bell in the app and on the website for 60 days.">
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setWriting(true)}>
           New notice
         </Button>
       </PageHeader>
-      <LoadError error={list.error} />
-      <Table
-        bordered
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+      <Toolbar>
+        <Input.Search allowClear placeholder="Title or message" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+        <Segmented
+          value={list.filters.audience ?? "all"}
+          onChange={(v) => list.setFilters({ audience: v === "all" ? undefined : (v as "everyone" | "batch"), batchId: undefined })}
+          options={[
+            { value: "all", label: "All" },
+            { value: "everyone", label: "To everyone" },
+            { value: "batch", label: "To a batch" },
+          ]}
+        />
+        {list.filters.audience === "batch" ? (
+          <BatchSelect allowClear placeholder="Any batch" className="!w-56" value={list.filters.batchId} onChange={(v) => list.setFilter("batchId", v as string | undefined)} />
+        ) : null}
+      </Toolbar>
+      <Table<NoticeRow>
         rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data?.notices ?? []}
-        pagination={{ pageSize: 20, hideOnSinglePage: true }}
-        locale={{ emptyText: "No notices yet" }}
+        loading={list.loading}
+        dataSource={list.items}
+        pagination={{ ...list.pagination, className: "!px-5" }}
+        locale={{ emptyText: <EmptyState title="No notices yet" /> }}
         columns={[
-          { title: "Sent", dataIndex: "at", width: 170, render: (v: string) => dayjs(v).format("D MMM, h:mm A") },
-          { title: "To", dataIndex: "audience", width: 240, render: (v: string) => <Tag>{v}</Tag> },
+          { title: "Sent", dataIndex: "at", width: 170, render: (v: string) => <When at={v} /> },
+          { title: "To", dataIndex: "audience", width: 240, render: (v: string) => <Tag color={v === "Everyone" ? "orange" : undefined}>{v}</Tag> },
           {
             title: "Notice",
             dataIndex: "title",
@@ -57,6 +72,7 @@ export default function NoticesPage() {
           },
         ]}
       />
+      </Panel>
       <Modal
         open={writing}
         title="New notice"

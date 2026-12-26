@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Table, Typography } from "antd";
-import { ApiError } from "@/lib/api/http";
-import { adminApi } from "@/lib/api/adminApi";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { App, Button, Input, Segmented, Space, Table, Tag, Tooltip } from "antd";
+import { PlusOutlined, StarFilled } from "@ant-design/icons";
+import { adminApi, type TestRow } from "@/lib/api/adminApi";
+import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 function defaultTestPayload() {
@@ -48,95 +47,129 @@ export default function TestsAdminPage() {
   const { token } = useAdminAuth();
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search, 320);
-
-  const list = useQuery({
-    queryKey: ["admin", "tests", page, debounced],
-    queryFn: () => adminApi.testsList(token!, page, debounced || undefined, "test"),
-    enabled: Boolean(token),
-    placeholderData: (p) => p,
+  const list = useServerList<TestRow, { kind: "test"; active?: boolean; courseId?: string }>(["admin", "tests"], (p) => adminApi.testsList(token!, p), {
+    initialFilters: { kind: "test" },
   });
 
   const create = useMutation({
     mutationFn: () => adminApi.testCreate(token!, defaultTestPayload()),
     onSuccess: (res) => {
-      message.success("Draft test created");
+      void message.success("Draft test created");
       void qc.invalidateQueries({ queryKey: ["admin", "tests"] });
       router.push(`/tests/${res.id}`);
     },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : "Failed"),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   const del = useMutation({
     mutationFn: (id: string) => adminApi.testDelete(token!, id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "tests"] }),
+    onSuccess: () => {
+      void message.success("Test deleted");
+      void qc.invalidateQueries({ queryKey: ["admin", "tests"] });
+    },
+    onError: (e) => void message.error(errorText(e)),
   });
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={2} className="!mb-0">
-          Tests (MCQ)
-        </Typography.Title>
-        <Button type="primary" loading={create.isPending} onClick={() => create.mutate()}>
-          New draft test
+    <div>
+      <PageHeader
+        title="Tests"
+        crumbs={[{ label: "Academics" }, { label: "Tests" }]}
+        hint={
+          <>
+            Multiple-choice tests children take in the app and on the website. The daily quiz lives on the <Link href="/daily-challenge">Daily challenge</Link> page.
+          </>
+        }
+      >
+        <Button type="primary" icon={<PlusOutlined />} loading={create.isPending} onClick={() => create.mutate()}>
+          New test
         </Button>
-      </div>
-      <Typography.Paragraph type="secondary">
-        Tests use structured MCQ payloads. Creating opens the JSON editor for the full document (sections + questions).
-        Daily Challenge quizzes are managed on the <Link href="/daily-challenge">Daily Challenge</Link> page.
-      </Typography.Paragraph>
-      <Input
-        allowClear
-        placeholder="Search slug/title"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className="max-w-sm"
-      />
-      <Table
-        bordered
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data?.tests ?? []}
-        pagination={{
-          current: page,
-          total: list.data?.total ?? 0,
-          pageSize: 20,
-          onChange: setPage,
-        }}
-        columns={[
-          {
-            title: "Title",
-            dataIndex: "title",
-            render: (t: string, row) => <Link href={`/tests/${row.id}`}>{t}</Link>,
-          },
-          { title: "Slug", dataIndex: "slug" },
-          {
-            title: "Active",
-            dataIndex: "isActive",
-            render: (v: boolean) => (v ? "yes" : "no"),
-          },
-          {
-            title: "",
-            render: (_, row) => (
-              <Button
-                type="link"
-                danger
-                onClick={() =>
-                  modal.confirm({
-                    title: "Delete test?",
-                    onOk: () => del.mutate(row.id),
-                  })
-                }
-              >
-                Delete
-              </Button>
-            ),
-          },
-        ]}
-      />
+      </PageHeader>
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+        <Toolbar>
+          <Input.Search allowClear placeholder="Title or web address" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+          <Segmented
+            value={list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off"}
+            onChange={(v) => list.setFilter("active", v === "all" ? undefined : v === "on")}
+            options={[
+              { value: "all", label: "All" },
+              { value: "on", label: "Live" },
+              { value: "off", label: "Hidden" },
+            ]}
+          />
+          <CourseSelect allowClear placeholder="All courses" className="!w-64" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
+        </Toolbar>
+        <Table<TestRow>
+          rowKey="id"
+          loading={list.loading}
+          dataSource={list.items}
+          pagination={{ ...list.pagination, className: "!px-5" }}
+          scroll={{ x: 1000 }}
+          locale={{ emptyText: <EmptyState title="No tests" /> }}
+          columns={[
+            {
+              title: "Test",
+              dataIndex: "title",
+              render: (t: string, row) => (
+                <div>
+                  <Link href={`/tests/${row.id}`} className="font-medium">
+                    {t}
+                  </Link>
+                  {row.recommended ? (
+                    <Tooltip title="Recommended">
+                      <StarFilled className="!ml-1.5 text-amber-400" />
+                    </Tooltip>
+                  ) : null}
+                  <div className="text-xs text-slate-500">{row.slug}</div>
+                </div>
+              ),
+            },
+            { title: "Subject", dataIndex: "subject", width: 120, render: (v: string) => (v ? <Tag>{v}</Tag> : "–") },
+            { title: "Classes", dataIndex: "grades", width: 110, render: (v: number[]) => (v.length ? v.join(", ") : "All") },
+            { title: "Questions", dataIndex: "questionCount", width: 100, align: "right" },
+            { title: "Minutes", dataIndex: "durationMins", width: 90, align: "right" },
+            { title: "Attempts", dataIndex: "submissions", width: 100, align: "right" },
+            {
+              title: "Avg score",
+              dataIndex: "avgAccuracyPct",
+              width: 100,
+              align: "right",
+              render: (v: number | null) => (v == null ? "–" : `${Math.round(v)}%`),
+            },
+            { title: "Status", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Tag color="green">Live</Tag> : <Tag>Hidden</Tag>) },
+            { title: "Edited", dataIndex: "updatedAt", width: 130, render: (v: string) => <When at={v} withTime={false} /> },
+            {
+              title: "",
+              key: "a",
+              width: 130,
+              render: (_, row) => (
+                <Space size={0}>
+                  <Link href={`/tests/${row.id}`} className="px-2">
+                    Edit
+                  </Link>
+                  <Button
+                    type="link"
+                    size="small"
+                    danger
+                    onClick={() =>
+                      modal.confirm({
+                        title: `Delete "${row.title}"?`,
+                        content: row.submissions ? `${row.submissions} attempts will no longer show this test.` : undefined,
+                        okText: "Delete",
+                        okButtonProps: { danger: true },
+                        onOk: () => del.mutateAsync(row.id),
+                      })
+                    }
+                  >
+                    Delete
+                  </Button>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Panel>
     </div>
   );
 }

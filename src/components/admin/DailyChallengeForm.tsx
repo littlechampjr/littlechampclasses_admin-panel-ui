@@ -137,14 +137,11 @@ function valuesToUpsert(v: Values, doc: TestDoc | null): TestUpsert {
 export function DailyChallengeForm({
   id,
   day,
-  others,
   onClose,
 }: {
   id: string | null;
   /** YYYY-MM-DD to start a new challenge on. */
   day?: string;
-  /** Every challenge, to warn about two on the same day for the same class. */
-  others: DailyRow[];
   onClose: () => void;
 }) {
   const api = useLearnApi();
@@ -166,7 +163,7 @@ export function DailyChallengeForm({
           <Spin className="!block pt-20" />
         )
       ) : (
-        <ChallengeFields doc={doc} day={day} others={others.filter((o) => o.id !== id)} onClose={onClose} />
+        <ChallengeFields doc={doc} day={day} onClose={onClose} />
       )}
     </Drawer>
   );
@@ -175,12 +172,10 @@ export function DailyChallengeForm({
 function ChallengeFields({
   doc,
   day,
-  others,
   onClose,
 }: {
   doc: TestDoc | null;
   day?: string;
-  others: DailyRow[];
   onClose: () => void;
 }) {
   const api = useLearnApi();
@@ -205,8 +200,14 @@ function ChallengeFields({
       };
 
   const ymd = pickedDay?.format("YYYY-MM-DD");
-  const clashes = others.filter(
-    (o) => o.isActive && isActive && o.dailyOn === ymd && classesOverlap(o.grades, pickedGrades),
+  // Other challenges on the picked day, to warn about two for the same class.
+  const sameDay = useQuery({
+    queryKey: ["admin", "daily", "day", ymd],
+    queryFn: () => api.dailyChallenges({ page: 1, limit: 100, dailyFrom: ymd, dailyTo: ymd }),
+    enabled: Boolean(ymd),
+  });
+  const clashes = (sameDay.data?.items ?? []).filter(
+    (o: DailyRow) => o.id !== doc?._id && o.isActive && isActive && o.dailyOn === ymd && classesOverlap(o.grades, pickedGrades),
   );
   const isPast = ymd !== undefined && ymd < todayYmd();
 

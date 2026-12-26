@@ -20,7 +20,7 @@ import {
 import { PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { FunVideoForm } from "@/components/admin/FunVideoForm";
-import { LoadError, PageHeader, useAction, useLearnApi } from "@/components/admin/shared";
+import { EmptyState, LoadError, PageHeader, Panel, useAction, useLearnApi, useServerList } from "@/components/admin/shared";
 import type { FunVideo, FunVideoKind } from "@/lib/api/learnApi";
 import { KIND_INFO, formatDuration } from "@/lib/funZone";
 import { GRADES, classesLabel } from "@/lib/grades";
@@ -54,7 +54,7 @@ export default function FunZonePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Fun Zone" hint="Short videos kids watch in the Fun Zone on the app and website.">
+      <PageHeader title="Fun Zone" crumbs={[{ label: "Engagement" }, { label: "Fun Zone" }]} hint="Short videos kids watch in the Fun Zone on the app and website.">
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ video: null, kind })}>
           Add {KIND_INFO[kind].one}
         </Button>
@@ -109,8 +109,8 @@ export default function FunZonePage() {
 
 function TabLabel({ kind }: { kind: FunVideoKind }) {
   const api = useLearnApi();
-  const list = useQuery({ queryKey: ["admin", "fun-videos", kind], queryFn: () => api.funVideos(kind) });
-  const n = list.data?.videos.length;
+  const list = useQuery({ queryKey: ["admin", "fun-videos", kind, "count"], queryFn: () => api.funVideos({ page: 1, limit: 1, kind }) });
+  const n = list.data?.total;
   return (
     <span>
       {KIND_INFO[kind].label}
@@ -132,34 +132,42 @@ function VideoList({
 }) {
   const api = useLearnApi();
   const action = useAction(["admin", "fun-videos"]);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const [toggling, setToggling] = useState<string | null>(null);
-  const list = useQuery({ queryKey: ["admin", "fun-videos", kind], queryFn: () => api.funVideos(kind) });
+  const list = useServerList<FunVideo, { kind: FunVideoKind; state?: "live" | "scheduled" | "hidden" }>(
+    ["admin", "fun-videos", kind, "list"],
+    (p) => api.funVideos(p),
+    { initialFilters: { kind } },
+  );
+  // Today's wonder per class is the newest live one, so it is worked out from the newest live videos, not the page shown.
+  const liveNewest = useQuery({
+    queryKey: ["admin", "fun-videos", kind, "live-newest"],
+    queryFn: () => api.funVideos({ page: 1, limit: 100, kind, state: "live" }),
+    enabled: kind === "wonder",
+  });
+  const scheduled = useQuery({
+    queryKey: ["admin", "fun-videos", kind, "scheduled"],
+    queryFn: () => api.funVideos({ page: 1, limit: 100, kind, state: "scheduled" }),
+  });
   // One clock per list refresh keeps every row's status consistent with the others.
-  const [now, videos] = useMemo(() => [dayjs(), list.data?.videos ?? []] as const, [list.data]);
-  const today = useMemo(() => (kind === "wonder" ? todaysWonders(videos, now) : new Set<string>()), [kind, videos, now]);
+  const updatedAt = list.query.dataUpdatedAt;
+  const now = useMemo(() => (updatedAt ? dayjs(updatedAt) : dayjs()), [updatedAt]);
+  const today = useMemo(() => todaysWonders(liveNewest.data?.items ?? [], now), [liveNewest.data, now]);
+  const rows = list.items;
 
   const statusOf = (v: FunVideo): Status =>
     !v.isActive ? "hidden" : dayjs(v.publishAt).isAfter(now) ? "scheduled" : today.has(v.id) ? "today" : "live";
 
-  const q = search.trim().toLowerCase();
-  const rows = videos.filter((v) => {
-    const s = statusOf(v);
-    const matchesFilter = filter === "all" || (filter === "live" ? s === "live" || s === "today" : s === filter);
-    return matchesFilter && (!q || v.title.toLowerCase().includes(q) || v.subject.toLowerCase().includes(q));
-  });
-
   const tomorrow = now.add(1, "day");
-  const tomorrowLinedUp = videos.some((v) => v.isActive && dayjs(v.publishAt).isSame(tomorrow, "day"));
-  const scheduledCount = videos.filter((v) => statusOf(v) === "scheduled").length;
+  const tomorrowLinedUp = (scheduled.data?.items ?? []).some((v) => dayjs(v.publishAt).isSame(tomorrow, "day"));
+  const scheduledCount = scheduled.data?.total ?? 0;
+  const filter: Filter = list.filters.state ?? "all";
 
   return (
     <div className="space-y-3">
       <Typography.Paragraph type="secondary" className="!mb-0">
         {KIND_INFO[kind].hint}
       </Typography.Paragraph>
-      {kind === "wonder" && list.isSuccess && !tomorrowLinedUp ? (
+      {kind === "wonder" && scheduled.isSuccess && !tomorrowLinedUp ? (
         <Alert
           type="warning"
           showIcon
@@ -176,13 +184,13 @@ function VideoList({
         <Input.Search
           allowClear
           placeholder="Search title or subject"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={list.search}
+          onChange={(e) => list.setSearch(e.target.value)}
           className="max-w-xs"
         />
         <Segmented<Filter>
           value={filter}
-          onChange={setFilter}
+          onChange={(v) => list.setFilter("state", v === "all" ? undefined : v)}
           options={[
             { value: "all", label: "All" },
             { value: "live", label: "Live" },
@@ -191,21 +199,21 @@ function VideoList({
           ]}
         />
       </div>
-      <LoadError error={list.error} />
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
       <Table<FunVideo>
-        bordered
         rowKey="id"
-        loading={list.isLoading}
+        loading={list.loading}
         dataSource={rows}
-        pagination={{ pageSize: 20, hideOnSinglePage: true }}
+        pagination={{ ...list.pagination, className: "!px-5" }}
         scroll={{ x: 1040 }}
         locale={{
-          emptyText:
-            list.isError
-              ? "Couldn't load the videos"
-              : videos.length === 0
-              ? `No ${KIND_INFO[kind].label} yet. Add the first one with the button above.`
-              : "No videos match",
+          emptyText: (
+            <EmptyState
+              title={list.search || filter !== "all" ? "No videos match" : `No ${KIND_INFO[kind].label} yet`}
+              hint={list.search || filter !== "all" ? undefined : "Add the first one with the button above."}
+            />
+          ),
         }}
         columns={[
           {
@@ -238,8 +246,6 @@ function VideoList({
             title: "Goes live",
             dataIndex: "publishAt",
             width: 210,
-            defaultSortOrder: "descend",
-            sorter: (a, b) => dayjs(a.publishAt).valueOf() - dayjs(b.publishAt).valueOf(),
             render: (at: string, v) => {
               const s = STATUS[statusOf(v)];
               return (
@@ -279,7 +285,6 @@ function VideoList({
             dataIndex: "views",
             width: 90,
             align: "right",
-            sorter: (a, b) => a.views - b.views,
             render: (n: number) => n.toLocaleString("en-IN"),
           },
           {
@@ -306,6 +311,7 @@ function VideoList({
           },
         ]}
       />
+      </Panel>
     </div>
   );
 }

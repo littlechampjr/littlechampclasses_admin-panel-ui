@@ -1,133 +1,184 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, DatePicker, Drawer, Form, Input, Select, Table, Typography } from "antd";
-import dayjs from "dayjs";
-import { ApiError } from "@/lib/api/http";
-import { adminApi } from "@/lib/api/adminApi";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { App, Button, DatePicker, Drawer, Form, Input, Popconfirm, Segmented, Space, Switch, Table, Tag } from "antd";
+import { PaperClipOutlined, PlusOutlined } from "@ant-design/icons";
+import dayjs, { type Dayjs } from "dayjs";
+import { adminApi, type AssignmentRow } from "@/lib/api/adminApi";
+import { CourseBatchSelect, CourseSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
+
+type Values = { courseId: string; batchId?: string | null; title: string; description?: string; dueAt: Dayjs; attachmentUrl?: string; isActive: boolean };
+type Filters = { courseId?: string; when: "upcoming" | "past" | "all" };
 
 export default function HomeworkPage() {
   const { token } = useAdminAuth();
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const [courseFilter, setCourseFilter] = useState<string | undefined>();
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
-
-  const courses = useQuery({
-    queryKey: ["admin", "courses", "hw-picker"],
-    queryFn: () => adminApi.coursesList(token!, { page: 1, limit: 200 }),
-    enabled: Boolean(token),
+  const [editing, setEditing] = useState<AssignmentRow | "new" | null>(null);
+  const [form] = Form.useForm<Values>();
+  const formCourse = Form.useWatch("courseId", form);
+  const list = useServerList<AssignmentRow, Filters>(["admin", "assignments"], (p) => adminApi.assignmentsList(token!, p), {
+    initialFilters: { when: "all" },
   });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "assignments"] });
 
-  const list = useQuery({
-    queryKey: ["admin", "assignments", courseFilter],
-    queryFn: () => adminApi.assignmentsList(token!, courseFilter, 1),
-    enabled: Boolean(token),
-  });
-
-  const create = useMutation({
-    mutationFn: (body: Record<string, unknown>) => adminApi.assignmentCreate(token!, body),
-    onSuccess: () => {
-      message.success("Homework created");
-      setOpen(false);
-      form.resetFields();
-      void qc.invalidateQueries({ queryKey: ["admin", "assignments"] });
+  const save = useMutation<unknown, unknown, Values>({
+    mutationFn: (v) => {
+      const body = {
+        batchId: v.batchId || null,
+        title: v.title.trim(),
+        description: v.description?.trim() ?? "",
+        dueAt: v.dueAt.toISOString(),
+        attachmentUrl: v.attachmentUrl?.trim() ?? "",
+        isActive: v.isActive,
+      };
+      return editing && editing !== "new" ? adminApi.assignmentPatch(token!, editing.id, body) : adminApi.assignmentCreate(token!, { ...body, courseId: v.courseId });
     },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : "Failed"),
+    onSuccess: () => {
+      void message.success("Homework saved");
+      setEditing(null);
+      refresh();
+    },
+    onError: (e) => void message.error(errorText(e)),
   });
-
   const del = useMutation({
     mutationFn: (id: string) => adminApi.assignmentDelete(token!, id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "assignments"] }),
+    onSuccess: () => {
+      void message.success("Homework deleted");
+      refresh();
+    },
+    onError: (e) => void message.error(errorText(e)),
   });
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={2} className="!mb-0">
-          Homework & PDFs
-        </Typography.Title>
-        <Button type="primary" onClick={() => setOpen(true)}>
-          New assignment
+    <div>
+      <PageHeader title="Homework" crumbs={[{ label: "Academics" }, { label: "Homework" }]} hint="Worksheets and PDFs for a course or one of its batches. Children see them in the app and on the website.">
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
+          New homework
         </Button>
-      </div>
-      <Select
-        allowClear
-        placeholder="Filter by course"
-        className="max-w-md w-full"
-        options={(courses.data?.courses ?? []).map((c) => ({ value: c.id, label: c.title }))}
-        onChange={setCourseFilter}
-      />
-      <Table
-        bordered
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data?.assignments ?? []}
-        pagination={false}
-        columns={[
-          { title: "Title", dataIndex: "title" },
-          {
-            title: "Due",
-            dataIndex: "dueAt",
-            render: (v: string) => new Date(v).toLocaleString(),
-          },
-          {
-            title: "Attachment",
-            dataIndex: "attachmentUrl",
-            ellipsis: true,
-          },
-          {
-            title: "",
-            render: (_, row) => (
-              <Button type="link" danger onClick={() => del.mutate(row.id)}>
-                Delete
-              </Button>
-            ),
-          },
-        ]}
-      />
-      <Drawer title="Assignment" open={open} onClose={() => setOpen(false)} width={480}>
-        <Form
-          layout="vertical"
-          form={form}
-          onFinish={(values) =>
-            create.mutate({
-              courseId: values.courseId,
-              batchId: values.batchId || null,
-              title: values.title,
-              description: values.description ?? "",
-              dueAt: (values.dueAt as dayjs.Dayjs).toISOString(),
-              attachmentUrl: values.attachmentUrl ?? "",
-            })
-          }
-        >
-          <Form.Item name="courseId" label="Course" rules={[{ required: true }]}>
-            <Select
-              options={(courses.data?.courses ?? []).map((c) => ({ value: c.id, label: c.title }))}
-            />
-          </Form.Item>
-          <Form.Item name="batchId" label="Batch ID (optional)">
-            <Input placeholder="Mongo ObjectId" />
-          </Form.Item>
-          <Form.Item name="title" label="Title" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="description" label="Description">
-            <Input.TextArea rows={4} />
-          </Form.Item>
-          <Form.Item name="dueAt" label="Due" rules={[{ required: true }]}>
-            <DatePicker showTime className="w-full" />
-          </Form.Item>
-          <Form.Item name="attachmentUrl" label="PDF / file URL">
-            <Input />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" loading={create.isPending} block>
-            Save
-          </Button>
-        </Form>
+      </PageHeader>
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+        <Toolbar>
+          <Segmented
+            value={list.filters.when}
+            onChange={(v) => list.setFilter("when", v as Filters["when"])}
+            options={[
+              { value: "all", label: "All" },
+              { value: "upcoming", label: "Due ahead" },
+              { value: "past", label: "Past due" },
+            ]}
+          />
+          <CourseSelect allowClear placeholder="All courses" className="!w-64" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
+          <Input.Search allowClear placeholder="Title or description" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+        </Toolbar>
+        <Table<AssignmentRow>
+          rowKey="id"
+          loading={list.loading}
+          dataSource={list.items}
+          pagination={{ ...list.pagination, className: "!px-5" }}
+          scroll={{ x: 900 }}
+          locale={{ emptyText: <EmptyState title="No homework" /> }}
+          columns={[
+            {
+              title: "Homework",
+              dataIndex: "title",
+              render: (v: string, r) => (
+                <div>
+                  <div className="font-medium text-slate-800">{v}</div>
+                  {r.description ? <div className="line-clamp-1 text-xs text-slate-500">{r.description}</div> : null}
+                </div>
+              ),
+            },
+            { title: "Course", dataIndex: "course", width: 220 },
+            { title: "Batch", dataIndex: "batchCode", width: 120, render: (v: string) => v || <span className="text-slate-500">All batches</span> },
+            {
+              title: "Due",
+              dataIndex: "dueAt",
+              width: 180,
+              render: (v: string) => (
+                <span className={dayjs(v).isBefore(dayjs()) ? "text-slate-500" : ""}>
+                  <When at={v} />
+                </span>
+              ),
+            },
+            {
+              title: "File",
+              dataIndex: "attachmentUrl",
+              width: 80,
+              render: (v: string) =>
+                v ? (
+                  <a href={v} target="_blank" rel="noreferrer">
+                    <PaperClipOutlined /> Open
+                  </a>
+                ) : (
+                  "–"
+                ),
+            },
+            { title: "", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Tag color="green">Shown</Tag> : <Tag>Hidden</Tag>) },
+            {
+              title: "",
+              key: "a",
+              width: 140,
+              render: (_, row) => (
+                <Space size={0}>
+                  <Button type="link" size="small" onClick={() => setEditing(row)}>
+                    Edit
+                  </Button>
+                  <Popconfirm title="Delete this homework?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => del.mutate(row.id)}>
+                    <Button type="link" size="small" danger>
+                      Delete
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Panel>
+      <Drawer title={editing === "new" ? "New homework" : "Edit homework"} open={editing !== null} onClose={() => setEditing(null)} size={520} destroyOnHidden>
+        {editing ? (
+          <Form<Values>
+            form={form}
+            layout="vertical"
+            initialValues={
+              editing === "new"
+                ? { isActive: true, courseId: list.filters.courseId }
+                : { ...editing, batchId: editing.batchId ?? null, dueAt: dayjs(editing.dueAt) }
+            }
+            onValuesChange={(c) => {
+              if ("courseId" in c) form.setFieldValue("batchId", null);
+            }}
+            onFinish={(v) => save.mutate(v)}
+          >
+            <Form.Item name="courseId" label="Course" rules={[{ required: true }]}>
+              <CourseSelect disabled={editing !== "new"} />
+            </Form.Item>
+            <Form.Item name="batchId" label="Batch" extra="Leave empty for every batch of the course.">
+              <CourseBatchSelect courseId={formCourse} allowClear placeholder="All batches" />
+            </Form.Item>
+            <Form.Item name="title" label="Title" rules={[{ required: true, whitespace: true }]}>
+              <Input maxLength={300} />
+            </Form.Item>
+            <Form.Item name="description" label="Instructions">
+              <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} />
+            </Form.Item>
+            <Form.Item name="dueAt" label="Due" rules={[{ required: true }]}>
+              <DatePicker showTime={{ format: "h:mm A", minuteStep: 5, defaultOpenValue: FIVE_PM }} format="ddd D MMM YYYY, h:mm A" className="!w-full" />
+            </Form.Item>
+            <Form.Item name="attachmentUrl" label="PDF or file link" rules={[{ type: "url", message: "Enter a full link" }]}>
+              <Input placeholder="https://…" />
+            </Form.Item>
+            <Form.Item name="isActive" label="Shown to children" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={save.isPending} block>
+              Save
+            </Button>
+          </Form>
+        ) : null}
       </Drawer>
     </div>
   );

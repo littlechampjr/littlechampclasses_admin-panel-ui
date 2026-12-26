@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Table, Tag } from "antd";
+import { Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Table, Tag } from "antd";
+import { PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
-import { BatchSelect, FIVE_PM, LoadError, PageHeader, useAction, useManageApi } from "@/components/admin/shared";
+import { BatchSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, Toolbar, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import type { MeetingRow } from "@/lib/api/manageApi";
 
 type Values = {
   batchId: string;
@@ -20,23 +22,51 @@ export default function MeetingsPage() {
   const action = useAction(["admin", "meetings"]);
   const [adding, setAdding] = useState(false);
   const [form] = Form.useForm<Values>();
-  const list = useQuery({ queryKey: ["admin", "meetings"], queryFn: () => api.meetings(), refetchInterval: 60_000 });
+  const list = useServerList<MeetingRow, { when: "upcoming" | "past" | "all"; booked?: "0" | "1"; batchId?: string }>(
+    ["admin", "meetings"],
+    (p) => api.meetings(p),
+    { initialFilters: { when: "upcoming" }, refetchInterval: 60_000 },
+  );
   return (
-    <div className="space-y-4">
-      <PageHeader title="Parent meetings" hint="Open time slots here. Parents book one in the app and get the meeting link.">
-        <Button type="primary" onClick={() => setAdding(true)}>
+    <div>
+      <PageHeader title="Parent meetings" crumbs={[{ label: "Support" }, { label: "Parent meetings" }]} hint="Open time slots here. Parents book one in the app and get the meeting link.">
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
           Add slots
         </Button>
       </PageHeader>
-      <LoadError error={list.error} />
-      <Table
-        bordered
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+      <Toolbar>
+        <Segmented
+          value={list.filters.when}
+          onChange={(v) => list.setFilter("when", v as "upcoming" | "past" | "all")}
+          options={[
+            { value: "upcoming", label: "Upcoming" },
+            { value: "past", label: "Past" },
+            { value: "all", label: "All" },
+          ]}
+        />
+        <Select
+          allowClear
+          placeholder="Booked or free"
+          className="!w-40"
+          value={list.filters.booked}
+          onChange={(v) => list.setFilter("booked", v)}
+          options={[
+            { value: "1", label: "Booked" },
+            { value: "0", label: "Free" },
+          ]}
+        />
+        <BatchSelect allowClear placeholder="All batches" className="!w-56" value={list.filters.batchId} onChange={(v) => list.setFilter("batchId", v as string | undefined)} />
+        <Input.Search allowClear placeholder="Teacher" className="!w-48" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+      </Toolbar>
+      <Table<MeetingRow>
         rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data?.meetings ?? []}
-        pagination={{ pageSize: 50, hideOnSinglePage: true }}
-        scroll={{ x: true }}
-        locale={{ emptyText: "No meeting slots" }}
+        loading={list.loading}
+        dataSource={list.items}
+        pagination={{ ...list.pagination, className: "!px-5" }}
+        scroll={{ x: 800 }}
+        locale={{ emptyText: <EmptyState title="No meeting slots" hint="Add a few slots so parents can book a talk with the teacher." /> }}
         columns={[
           {
             title: "When",
@@ -45,7 +75,12 @@ export default function MeetingsPage() {
           },
           { title: "Batch", dataIndex: "batch" },
           { title: "Teacher", dataIndex: "teacherName" },
-          { title: "Booked by", dataIndex: "bookedBy", render: (v: string | null) => v ?? <Tag color="green">Free</Tag> },
+          {
+            title: "Booked by",
+            dataIndex: "bookedBy",
+            render: (v: string | null, m) =>
+              v ? (m.studentId ? <Link href={`/students/${m.studentId}`}>{v}</Link> : v) : <Tag color="green">Free</Tag>,
+          },
           {
             title: "Link",
             dataIndex: "meetUrl",
@@ -71,6 +106,7 @@ export default function MeetingsPage() {
           },
         ]}
       />
+      </Panel>
       <Modal
         open={adding}
         title="Add meeting slots"

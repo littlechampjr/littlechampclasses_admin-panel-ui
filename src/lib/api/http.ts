@@ -7,6 +7,9 @@ export function getApiBase(): string {
   return "";
 }
 
+/** Fired on a 401 for a signed-in call; the auth provider signs the admin out. */
+export const ADMIN_UNAUTHORIZED_EVENT = "lcc-admin-unauthorized";
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -103,6 +106,10 @@ export async function apiFetch<T>(
     parsed = null;
   }
   if (!res.ok) {
+    // An expired or revoked admin session: send the admin back to sign in instead of showing errors everywhere.
+    if (res.status === 401 && token && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(ADMIN_UNAUTHORIZED_EVENT));
+    }
     const msg =
       typeof parsed === "object" && parsed && "error" in parsed
         ? String((parsed as { error?: unknown }).error)
@@ -110,4 +117,24 @@ export async function apiFetch<T>(
     throw new ApiError(msg || `HTTP ${res.status}`, res.status, parsed);
   }
   return parsed as T;
+}
+
+/** Downloads a file from an admin endpoint (e.g. an Excel export) with the admin's token. */
+export async function downloadFile(path: string, token: string, filename: string): Promise<void> {
+  const res = await fetch(`${getApiBase()}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? msg;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(msg || `HTTP ${res.status}`, res.status);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

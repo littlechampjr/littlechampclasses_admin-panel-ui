@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Popconfirm, Segmented, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import { PlusOutlined, WarningOutlined } from "@ant-design/icons";
 import { DailyChallengeForm } from "@/components/admin/DailyChallengeForm";
-import { LoadError, PageHeader, useAction, useLearnApi } from "@/components/admin/shared";
+import { EmptyState, LoadError, PageHeader, useAction, useLearnApi, useServerList } from "@/components/admin/shared";
 import type { DailyRow } from "@/lib/api/learnApi";
 import { docToUpsert } from "@/lib/dailyChallenge";
 import { GRADES, classesLabel } from "@/lib/grades";
@@ -29,31 +29,28 @@ function missingClasses(rows: DailyRow[]) {
 export default function DailyChallengePage() {
   const api = useLearnApi();
   const action = useAction(["admin", "daily"]);
-  const [view, setView] = useState<View>("upcoming");
   const [editing, setEditing] = useState<{ id: string | null; day?: string } | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
-  const list = useQuery({ queryKey: ["admin", "daily", "list"], queryFn: () => api.dailyChallenges() });
-  const all = useMemo(() => list.data ?? [], [list.data]);
   const today = todayYmd();
+  const strip = Array.from({ length: STRIP_DAYS }, (_, i) => addDaysYmd(today, i));
+  // The two-week strip loads its own days so it is complete whatever page the table is on.
+  const stripQ = useQuery({
+    queryKey: ["admin", "daily", "strip", today],
+    queryFn: () => api.dailyChallenges({ page: 1, limit: 100, dailyFrom: today, dailyTo: strip[strip.length - 1] }),
+  });
+  const list = useServerList<DailyRow, { when: View }>(["admin", "daily", "list"], (p) => api.dailyChallenges(p), {
+    initialFilters: { when: "upcoming" },
+  });
+  const view = list.filters.when;
 
   const byDay = useMemo(() => {
     const m = new Map<string, DailyRow[]>();
-    for (const r of all) if (r.dailyOn) m.set(r.dailyOn, [...(m.get(r.dailyOn) ?? []), r]);
+    for (const r of stripQ.data?.items ?? []) if (r.dailyOn) m.set(r.dailyOn, [...(m.get(r.dailyOn) ?? []), r]);
     return m;
-  }, [all]);
+  }, [stripQ.data]);
 
-  const strip = Array.from({ length: STRIP_DAYS }, (_, i) => addDaysYmd(today, i));
   const gaps = strip.slice(0, MUST_COVER).filter((d) => missingClasses(byDay.get(d) ?? []).length === GRADES.length);
-
-  const rows = all
-    .filter((r) => {
-      const d = r.dailyOn ?? "";
-      return view === "all" || (view === "upcoming" ? d >= today : d < today);
-    })
-    .sort((a, b) => {
-      const cmp = (a.dailyOn ?? "").localeCompare(b.dailyOn ?? "");
-      return view === "upcoming" ? cmp : -cmp;
-    });
+  const rows = list.items;
 
   async function setActive(r: DailyRow, isActive: boolean) {
     const { test } = await api.test(r.id);
@@ -63,16 +60,17 @@ export default function DailyChallengePage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Daily Challenge"
+        title="Daily challenge"
+        crumbs={[{ label: "Engagement" }, { label: "Daily challenge" }]}
         hint="A quick 5-question quiz in the Fun Zone. A new one opens every day; kids can also play the last two weeks."
       >
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ id: null })}>
           New challenge
         </Button>
       </PageHeader>
-      <LoadError error={list.error} />
+      <LoadError error={list.query.error ?? stripQ.error} />
 
-      {list.isSuccess && gaps.length ? (
+      {stripQ.isSuccess && gaps.length ? (
         <Alert
           type="warning"
           showIcon
@@ -92,7 +90,7 @@ export default function DailyChallengePage() {
         />
       ) : null}
 
-      <Card title="Next two weeks" size="small" loading={list.isLoading}>
+      <Card title="Next two weeks" size="small" loading={stripQ.isLoading}>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           {strip.map((d, i) => (
             <DayTile
@@ -111,25 +109,31 @@ export default function DailyChallengePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented<View>
           value={view}
-          onChange={setView}
+          onChange={(v) => list.setFilter("when", v)}
           options={[
             { value: "upcoming", label: "Today & upcoming" },
             { value: "past", label: "Past" },
             { value: "all", label: "All" },
           ]}
         />
-        <Typography.Text type="secondary">{all.length} challenges in total</Typography.Text>
+        <Typography.Text type="secondary">
+          {list.total.toLocaleString("en-IN")} challenge{list.total === 1 ? "" : "s"}
+        </Typography.Text>
       </div>
       <Table<DailyRow>
-        bordered
+        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
         rowKey="id"
-        loading={list.isLoading}
+        loading={list.loading}
         dataSource={rows}
-        pagination={{ pageSize: 30, hideOnSinglePage: true }}
+        pagination={{ ...list.pagination, className: "!px-5" }}
         scroll={{ x: 1100 }}
         locale={{
-          emptyText:
-            list.isError ? "Couldn't load the challenges" : view === "past" ? "No past challenges" : "Nothing planned yet. Add tomorrow's challenge with “New challenge”.",
+          emptyText: (
+            <EmptyState
+              title={view === "past" ? "No past challenges" : "Nothing planned yet"}
+              hint={view === "past" ? undefined : "Add tomorrow's challenge with “New challenge”."}
+            />
+          ),
         }}
         columns={[
           {
@@ -213,7 +217,7 @@ export default function DailyChallengePage() {
       />
 
       {editing ? (
-        <DailyChallengeForm id={editing.id} day={editing.day} others={all} onClose={() => setEditing(null)} />
+        <DailyChallengeForm id={editing.id} day={editing.day} onClose={() => setEditing(null)} />
       ) : null}
     </div>
   );

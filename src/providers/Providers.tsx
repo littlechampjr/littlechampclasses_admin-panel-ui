@@ -14,8 +14,12 @@ export function Providers({ children }: { children: ReactNode }) {
           algorithm: theme.defaultAlgorithm,
           token: {
             colorPrimary: "#f97316",
-            borderRadiusLG: 12,
-            colorBgLayout: "#f1f5f9",
+            borderRadius: 8,
+            borderRadiusLG: 14,
+            colorBgLayout: "#f4f6fb",
+            colorText: "#0f172a",
+            colorTextSecondary: "#64748b",
+            controlHeight: 36,
             colorBgContainer: "#ffffff",
             colorBorderSecondary: "#e2e8f0",
             fontFamily:
@@ -44,10 +48,14 @@ export function Providers({ children }: { children: ReactNode }) {
             },
             Table: {
               headerBg: "#f8fafc",
-              headerColor: "#475569",
+              headerColor: "#64748b",
+              headerSplitColor: "transparent",
               rowHoverBg: "#fff7ed",
-              borderColor: "#e2e8f0",
+              borderColor: "#eef2f6",
+              cellPaddingBlock: 12,
             },
+            Tabs: { itemSelectedColor: "#ea580c", inkBarColor: "#f97316", itemHoverColor: "#f97316" },
+            Segmented: { itemSelectedColor: "#0f172a" },
             Button: {
               primaryShadow: "0 2px 0 rgba(249, 115, 22, 0.08)",
             },

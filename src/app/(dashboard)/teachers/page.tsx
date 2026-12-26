@@ -1,40 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App,
-  Avatar,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  InputNumber,
-  Space,
-  Switch,
-  Table,
-  Typography,
-  Upload,
-} from "antd";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { App, Avatar, Button, Drawer, Form, Input, InputNumber, Popconfirm, Segmented, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload } from "antd";
 import { DeleteOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import type { UploadRequestOption } from "@rc-component/upload/lib/interface";
 import { ApiError } from "@/lib/api/http";
-import { adminApi } from "@/lib/api/adminApi";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { adminApi, type TeacherRow } from "@/lib/api/adminApi";
+import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, PhoneLink, Toolbar, useServerList } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
-type TeacherRow = {
-  id: string;
-  name: string;
-  imageUrl: string;
-  bioLine: string;
-  subjectExpertise: string[];
-  modalTagline: string;
-  highlights: string[];
-  displayOrder: number;
-  isActive: boolean;
-  phone: string;
-};
+type Filters = { active?: boolean; hasPhone?: boolean; courseId?: string };
 
 type FormValues = {
   name: string;
@@ -52,21 +29,13 @@ export default function TeachersPage() {
   const { token } = useAdminAuth();
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search, 300);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TeacherRow | null>(null);
   const [form] = Form.useForm<FormValues>();
   const [imageUrl, setImageUrl] = useState<string>("");
   const [uploading, setUploading] = useState(false);
 
-  const list = useQuery({
-    queryKey: ["admin", "teachers", page, debounced],
-    queryFn: () => adminApi.teachersList(token!, page, debounced || undefined),
-    enabled: Boolean(token),
-    placeholderData: (p) => p,
-  });
+  const list = useServerList<TeacherRow, Filters>(["admin", "teachers", "list"], (p) => adminApi.teachersList(token!, p));
 
   useEffect(() => {
     if (!open) return;
@@ -82,11 +51,9 @@ export default function TeachersPage() {
         isActive: editing.isActive,
         phone: editing.phone,
       });
-      setImageUrl(editing.imageUrl ?? "");
     } else {
       form.resetFields();
       form.setFieldsValue({ highlights: [""], displayOrder: 0, isActive: true });
-      setImageUrl("");
     }
   }, [open, editing, form]);
 
@@ -181,103 +148,144 @@ export default function TeachersPage() {
     }
   }
 
-  const rows = (list.data?.teachers ?? []) as TeacherRow[];
+  const edit = (row: TeacherRow | null) => {
+    setEditing(row);
+    setImageUrl(row?.imageUrl ?? "");
+    setOpen(true);
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={2} className="!mb-0">
-          Teachers
-        </Typography.Title>
-        <Button
-          type="primary"
-          onClick={() => {
-            setEditing(null);
-            setOpen(true);
-          }}
-        >
+    <div>
+      <PageHeader
+        title="Teachers"
+        crumbs={[{ label: "Academics" }, { label: "Teachers" }]}
+        hint="Teachers shown on course pages. A teacher with a mobile number can sign in at littlechampjunior.com/teach to host live classes."
+      >
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => edit(null)}>
           Add teacher
         </Button>
-      </div>
-      <Input.Search
-        placeholder="Search name"
-        allowClear
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ maxWidth: 320 }}
-      />
-      <Table
-        bordered
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={rows}
-        pagination={{
-          current: page,
-          total: list.data?.total ?? 0,
-          pageSize: 20,
-          onChange: setPage,
-          showSizeChanger: false,
-        }}
-        columns={[
-          {
-            title: "",
-            dataIndex: "imageUrl",
-            width: 60,
-            render: (url: string, row) => (
-              <Avatar src={url || undefined} size={40}>
-                {row.name?.[0] ?? "?"}
-              </Avatar>
-            ),
-          },
-          { title: "Name", dataIndex: "name" },
-          { title: "Studio mobile", dataIndex: "phone", width: 150, render: (v: string) => v || "–" },
-          {
-            title: "Tagline",
-            dataIndex: "modalTagline",
-            ellipsis: true,
-          },
-          {
-            title: "Order",
-            dataIndex: "displayOrder",
-            width: 80,
-          },
-          {
-            title: "Active",
-            dataIndex: "isActive",
-            width: 90,
-            render: (v: boolean, row) => (
-              <Switch
-                checked={v !== false}
-                onChange={(checked) => patch.mutate({ id: row.id, body: { isActive: checked } })}
-              />
-            ),
-          },
-          {
-            title: "",
-            width: 160,
-            render: (_, row) => (
-              <Space>
-                <Button
-                  type="link"
-                  onClick={() => {
-                    setEditing(row);
-                    setOpen(true);
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button type="link" danger onClick={() => del.mutate(row.id)}>
-                  Delete
-                </Button>
-              </Space>
-            ),
-          },
-        ]}
-      />
+      </PageHeader>
+      <LoadError error={list.query.error} />
+      <Panel bodyClassName="p-0">
+        <Toolbar>
+          <Input.Search allowClear placeholder="Name, subject or mobile" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+          <Segmented
+            value={list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off"}
+            onChange={(v) => list.setFilter("active", v === "all" ? undefined : v === "on")}
+            options={[
+              { value: "all", label: "All" },
+              { value: "on", label: "Active" },
+              { value: "off", label: "Inactive" },
+            ]}
+          />
+          <Select
+            allowClear
+            placeholder="Studio sign-in"
+            className="!w-44"
+            value={list.filters.hasPhone === undefined ? undefined : list.filters.hasPhone ? "1" : "0"}
+            onChange={(v) => list.setFilter("hasPhone", v === undefined ? undefined : v === "1")}
+            options={[
+              { value: "1", label: "Has mobile number" },
+              { value: "0", label: "No mobile number" },
+            ]}
+          />
+          <CourseSelect allowClear placeholder="Any course" className="!w-60" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
+        </Toolbar>
+        <Table<TeacherRow>
+          rowKey="id"
+          loading={list.loading}
+          dataSource={list.items}
+          pagination={{ ...list.pagination, className: "!px-5" }}
+          scroll={{ x: 1000 }}
+          locale={{ emptyText: <EmptyState title="No teachers" /> }}
+          columns={[
+            {
+              title: "Teacher",
+              dataIndex: "name",
+              render: (v: string, row) => (
+                <div className="flex items-center gap-3">
+                  <Avatar src={row.imageUrl || undefined} size={40} className="!bg-orange-500">
+                    {v?.[0] ?? "?"}
+                  </Avatar>
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-800">{v}</div>
+                    <div className="truncate text-xs text-slate-500">{row.bioLine || row.modalTagline}</div>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: "Teaches",
+              dataIndex: "courses",
+              render: (v: TeacherRow["courses"], row) =>
+                v.length ? (
+                  <Space size={[4, 4]} wrap>
+                    {v.map((c) => (
+                      <Link key={`${c.courseId}-${c.subject}`} href={`/courses/${c.courseId}`}>
+                        <Tag color="orange" variant="filled">
+                          {c.subject} · {c.course}
+                        </Tag>
+                      </Link>
+                    ))}
+                  </Space>
+                ) : row.subjectExpertise.length ? (
+                  <span className="text-xs text-slate-500">{row.subjectExpertise.join(", ")} · not on a course</span>
+                ) : (
+                  <span className="text-slate-400">–</span>
+                ),
+            },
+            {
+              title: "Studio sign-in",
+              dataIndex: "phone",
+              width: 170,
+              render: (v: string) =>
+                v ? (
+                  <PhoneLink phone={v} />
+                ) : (
+                  <Tooltip title="Add a mobile number so they can host live classes">
+                    <Tag color="warning">No mobile number</Tag>
+                  </Tooltip>
+                ),
+            },
+            { title: "Upcoming classes", dataIndex: "upcomingClasses", width: 140, align: "right" },
+            { title: "Order", dataIndex: "displayOrder", width: 70, align: "right" },
+            {
+              title: "Active",
+              dataIndex: "isActive",
+              width: 80,
+              render: (v: boolean, row) => <Switch size="small" checked={v !== false} onChange={(checked) => patch.mutate({ id: row.id, body: { isActive: checked } })} />,
+            },
+            {
+              title: "",
+              key: "a",
+              width: 140,
+              render: (_, row) => (
+                <Space size={0}>
+                  <Button type="link" size="small" onClick={() => edit(row)}>
+                    Edit
+                  </Button>
+                  <Popconfirm
+                    title={`Delete ${row.name}?`}
+                    description={row.courses.length ? "They are also removed from their courses' faculty." : undefined}
+                    okText="Delete"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => del.mutate(row.id)}
+                  >
+                    <Button type="link" size="small" danger>
+                      Delete
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Panel>
       <Drawer
         title={editing ? "Edit teacher" : "Create teacher"}
         open={open}
         onClose={closeDrawer}
-        width={520}
+        size={520}
         destroyOnHidden
       >
         <Form layout="vertical" form={form} onFinish={onSubmit}>
@@ -295,7 +303,7 @@ export default function TeachersPage() {
           </Form.Item>
 
           <Form.Item label="Photo">
-            <Space direction="vertical" size={8} style={{ width: "100%" }}>
+            <Space orientation="vertical" size={8} style={{ width: "100%" }}>
               {imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -348,7 +356,7 @@ export default function TeachersPage() {
           <Form.Item label="Highlights (modal bullets)">
             <Form.List name="highlights">
               {(fields, { add, remove }) => (
-                <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                <Space orientation="vertical" size={8} style={{ width: "100%" }}>
                   {fields.map((field) => (
                     <Space.Compact key={field.key} style={{ width: "100%" }}>
                       <Form.Item
