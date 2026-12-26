@@ -2,16 +2,18 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Popconfirm, Segmented, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
-import { PlusOutlined, WarningOutlined } from "@ant-design/icons";
+import { Alert, Button, Skeleton, Switch, Tooltip } from "antd";
+import { DeleteOutlined, EditOutlined, PlusOutlined, WarningOutlined } from "@ant-design/icons";
 import { DailyChallengeForm } from "@/components/admin/DailyChallengeForm";
-import { EmptyState, LoadError, PageHeader, useAction, useLearnApi, useServerList } from "@/components/admin/shared";
+import { EmptyState, LoadError, PageHeader, Panel, useAction, useLearnApi, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, actionColumn, useTabCounts } from "@/components/admin/erp";
 import type { DailyRow } from "@/lib/api/learnApi";
 import { docToUpsert } from "@/lib/dailyChallenge";
 import { GRADES, classesLabel } from "@/lib/grades";
 import { addDaysYmd, todayYmd, ymdToDay } from "@/lib/scheduleDay";
 
 type View = "upcoming" | "past" | "all";
+const VIEWS = ["upcoming", "past", "all"] as const;
 /** Days ahead that must have a challenge; empty ones are flagged. */
 const MUST_COVER = 7;
 const STRIP_DAYS = 14;
@@ -42,6 +44,7 @@ export default function DailyChallengePage() {
     initialFilters: { when: "upcoming" },
   });
   const view = list.filters.when;
+  const counts = useTabCounts(["admin", "daily"], VIEWS, (when) => api.dailyChallenges({ page: 1, limit: 1, when }));
 
   const byDay = useMemo(() => {
     const m = new Map<string, DailyRow[]>();
@@ -90,8 +93,9 @@ export default function DailyChallengePage() {
         />
       ) : null}
 
-      <Card title="Next two weeks" size="small" loading={stripQ.isLoading}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      <Panel title="Next two weeks">
+        {stripQ.isLoading ? <Skeleton active /> : null}
+        <div className={`grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7 ${stripQ.isLoading ? "hidden" : ""}`}>
           {strip.map((d, i) => (
             <DayTile
               key={d}
@@ -104,28 +108,43 @@ export default function DailyChallengePage() {
             />
           ))}
         </div>
-      </Card>
+      </Panel>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented<View>
-          value={view}
-          onChange={(v) => list.setFilter("when", v)}
-          options={[
-            { value: "upcoming", label: "Today & upcoming" },
-            { value: "past", label: "Past" },
-            { value: "all", label: "All" },
-          ]}
-        />
-        <Typography.Text type="secondary">
-          {list.total.toLocaleString("en-IN")} challenge{list.total === 1 ? "" : "s"}
-        </Typography.Text>
-      </div>
-      <Table<DailyRow>
-        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
+      <div>
+      <StatusTabs<View>
+        value={view}
+        onChange={(v) => list.setFilter("when", v)}
+        tabs={[
+          { value: "upcoming", label: "Today & upcoming", count: counts.upcoming },
+          { value: "past", label: "Past", count: counts.past },
+          { value: "all", label: "All", count: counts.all },
+        ]}
+      />
+      <Panel bodyClassName="p-0">
+      <ListToolbar
+        right={
+          <ExportButtons
+            rows={rows}
+            fileName="daily-challenges"
+            title="Daily challenges"
+            columns={[
+              { title: "Day", value: (r) => (r.dailyOn ? ymdToDay(r.dailyOn).format("D MMM YYYY") : "") },
+              { title: "Title", value: (r) => r.title },
+              { title: "Subject", value: (r) => r.subject },
+              { title: "Classes", value: (r) => classesLabel(r.grades) },
+              { title: "Minutes", value: (r) => r.durationMins },
+              { title: "Open to kids", value: (r) => r.isActive },
+            ]}
+          />
+        }
+      >
+        <SearchBox placeholder="Search title or subject…" value={list.search} onChange={list.setSearch} />
+      </ListToolbar>
+      <DataTable<DailyRow>
         rowKey="id"
         loading={list.loading}
         dataSource={rows}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 1100 }}
         locale={{
           emptyText: (
@@ -142,16 +161,12 @@ export default function DailyChallengePage() {
             width: 230,
             render: (d: string | null) =>
               d ? (
-                <Space size={6}>
+                <span className="inline-flex items-center gap-1.5">
                   <span className="whitespace-nowrap">{ymdToDay(d).format("ddd D MMM YYYY")}</span>
-                  {dayLabel(d, today) ? (
-                    <Tag color={d === today ? "orange" : undefined} className="!m-0">
-                      {dayLabel(d, today)}
-                    </Tag>
-                  ) : null}
-                </Space>
+                  {dayLabel(d, today) ? <Badge tone={d === today ? "orange" : "slate"}>{dayLabel(d, today)}</Badge> : null}
+                </span>
               ) : (
-                <Tag color="red">No day set</Tag>
+                <Badge tone="red">No day set</Badge>
               ),
           },
           {
@@ -191,30 +206,30 @@ export default function DailyChallengePage() {
               />
             ),
           },
-          {
-            title: "",
-            width: 150,
-            render: (_, r) => (
-              <Space size={0}>
-                <Button type="link" onClick={() => setEditing({ id: r.id })}>
-                  Edit
-                </Button>
-                <Popconfirm
-                  title="Delete this challenge?"
-                  description="It disappears from the Fun Zone, including for kids who already played it. To hide it instead, switch it off."
-                  okText="Delete"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => action.mutate({ run: () => api.testDelete(r.id), done: "Challenge deleted" })}
-                >
-                  <Button type="link" danger>
-                    Delete
-                  </Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
+          actionColumn<DailyRow>((r) => (
+            <RowActions
+              actions={[
+                { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: () => setEditing({ id: r.id }) },
+                {
+                  key: "delete",
+                  label: "Delete",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  confirm: {
+                    title: "Delete this challenge?",
+                    content: "It disappears from the Fun Zone, including for kids who already played it. To hide it instead, switch it off.",
+                    okText: "Delete",
+                  },
+                  onClick: () => action.mutateAsync({ run: () => api.testDelete(r.id), done: "Challenge deleted" }),
+                },
+              ]}
+            />
+          )),
         ]}
       />
+      </Panel>
+      </div>
 
       {editing ? (
         <DailyChallengeForm id={editing.id} day={editing.day} onClose={() => setEditing(null)} />

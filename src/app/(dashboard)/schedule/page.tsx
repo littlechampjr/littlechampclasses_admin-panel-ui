@@ -46,8 +46,8 @@ export default function SchedulePage() {
   return (
     <div>
       <PageHeader
-        title="Schedule"
-        crumbs={[{ label: "Academics" }, { label: "Schedule" }]}
+        title="Batches & schedule"
+        crumbs={[{ label: "Academics" }, { label: "Batches & schedule" }]}
         hint="Choose a course and batch to add classes or plan a whole timetable. Children in the batch see these classes in the app and on the website at the set time."
       />
       <Panel

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Segmented } from "antd";
-import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, RankTable, Toolbar, useManageApi, useServerList } from "@/components/admin/shared";
+import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, RankTable, useManageApi, useServerList } from "@/components/admin/shared";
+import { ExportButtons, ListToolbar, StatusTabs } from "@/components/admin/erp";
 import type { Rank } from "@/lib/api/manageApi";
 
 export default function LeaderboardPage() {
@@ -21,28 +21,39 @@ export default function LeaderboardPage() {
         hint="The same ranks children see in the app, from poll answers in live classes."
       />
       <LoadError error={list.query.error} />
+      <StatusTabs<"7" | "30">
+        value={String(list.filters.days) as "7" | "30"}
+        onChange={(v) => list.setFilter("days", Number(v) as 7 | 30)}
+        tabs={[
+          { value: "7", label: "Last 7 days" },
+          { value: "30", label: "Last 30 days" },
+        ]}
+        extra={batchId ? `${polls} polls in this period` : undefined}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="leaderboard"
+              title="Leaderboard"
+              columns={[
+                { title: "Rank", value: (r) => r.rank },
+                { title: "Student", value: (r) => r.name },
+                { title: "Right answers", value: (r) => r.correct },
+                { title: "Polls answered", value: (r) => r.attempted },
+              ]}
+            />
+          }
+        >
           <BatchSelect value={batchId} onChange={(v) => setBatchId(v as string)} className="!w-80" />
-          <Segmented<7 | 30>
-            value={list.filters.days}
-            onChange={(v) => list.setFilter("days", v)}
-            options={[
-              { label: "Last 7 days", value: 7 },
-              { label: "Last 30 days", value: 30 },
-            ]}
-          />
-          {batchId ? <span className="ml-auto text-xs text-slate-500">{polls} polls in this period</span> : null}
-        </Toolbar>
+        </ListToolbar>
         {batchId ? (
-          <RankTable
-            rows={list.items}
-            loading={list.loading}
-            empty="No poll answers in this period"
-            pagination={{ ...list.pagination, className: "!px-5" }}
-          />
+          <RankTable rows={list.items} loading={list.loading} empty="No poll answers in this period" pager={list.pagination} />
         ) : (
-          <EmptyState title="Choose a batch to see its ranks" />
+          <div className="py-10">
+            <EmptyState title="Choose a batch to see its ranks" />
+          </div>
         )}
       </Panel>
     </div>

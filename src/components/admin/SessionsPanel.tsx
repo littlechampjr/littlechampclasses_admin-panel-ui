@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, AutoComplete, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Segmented, Select, Space, Table, Tag, TimePicker, Tooltip } from "antd";
-import { CalendarOutlined, PlusOutlined, ScheduleOutlined } from "@ant-design/icons";
+import { Alert, App, AutoComplete, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, TimePicker, Tooltip } from "antd";
+import { CalendarOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ScheduleOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { adminApi, type AdminSession, type TeacherRow } from "@/lib/api/adminApi";
-import { EmptyState, FIVE_PM, PhaseTag, Toolbar, errorText, useServerList } from "@/components/admin/shared";
+import { EmptyState, FIVE_PM, PhaseTag, errorText, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ListToolbar, RowActions, SearchBox, TwoLine, actionColumn } from "@/components/admin/erp";
 import { SUBJECT_SUGGESTIONS } from "@/lib/subjects";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
@@ -65,7 +65,7 @@ function subjectOptions(faculty: Faculty[]) {
 /** Classes of one batch: plan them one by one or a whole timetable at once, and open a started one to see its report. */
 export function SessionsPanel({ batchId, faculty }: { batchId: string; faculty: Faculty[] }) {
   const { token } = useAdminAuth();
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<AdminSession | "new" | null>(null);
   const [planning, setPlanning] = useState(false);
@@ -78,31 +78,40 @@ export function SessionsPanel({ batchId, faculty }: { batchId: string; faculty: 
 
   return (
     <div>
-      <Toolbar>
-        <Segmented
-          value={list.filters.when}
-          onChange={(v) => list.setFilter("when", v as "upcoming" | "past" | "all")}
-          options={[
-            { value: "upcoming", label: "Upcoming" },
-            { value: "past", label: "Past" },
-            { value: "all", label: "All" },
-          ]}
-        />
-        <Input.Search allowClear placeholder="Title, subject or teacher" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-        <Space className="ml-auto">
-          <Button icon={<ScheduleOutlined />} onClick={() => setPlanning(true)}>
-            Plan a timetable
-          </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
-            Add a class
-          </Button>
-        </Space>
-      </Toolbar>
-      <Table<AdminSession>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 pt-3">
+        {(["upcoming", "past", "all"] as const).map((w) => (
+          <button
+            key={w}
+            type="button"
+            onClick={() => list.setFilter("when", w)}
+            className={`mb-3 h-8 rounded-full border px-3.5 text-[13px] font-medium transition ${
+              list.filters.when === w ? "border-orange-500 bg-orange-50 text-orange-600" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"
+            }`}
+          >
+            {w === "upcoming" ? "Upcoming" : w === "past" ? "Past" : "All"}
+          </button>
+        ))}
+        <span className="mb-3 ml-auto text-[13px] text-slate-500">{list.total} class{list.total === 1 ? "" : "es"}</span>
+      </div>
+      <ListToolbar
+        right={
+          <Space wrap>
+            <Button icon={<ScheduleOutlined />} onClick={() => setPlanning(true)}>
+              Plan a timetable
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
+              Add a class
+            </Button>
+          </Space>
+        }
+      >
+        <SearchBox placeholder="Search title, subject or teacher…" value={list.search} onChange={list.setSearch} />
+      </ListToolbar>
+      <DataTable<AdminSession>
         rowKey="id"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 1000 }}
         locale={{
           emptyText: (
@@ -122,28 +131,18 @@ export function SessionsPanel({ batchId, faculty }: { batchId: string; faculty: 
             title: "When",
             dataIndex: "startsAt",
             width: 190,
-            render: (v: string, row) => (
-              <div>
-                <div className="font-medium">{dayjs(v).format("ddd D MMM, h:mm A")}</div>
-                <div className="text-xs text-slate-500">{row.durationMinutes} min</div>
-              </div>
-            ),
+            render: (v: string, row) => <TwoLine title={dayjs(v).format("ddd D MMM, h:mm A")} sub={`${row.durationMinutes} min`} />,
           },
           {
             title: "Class",
             key: "t",
-            render: (_, r) => (
-              <div>
-                <div className="font-medium text-slate-800">{r.title}</div>
-                <Tag className="!mt-0.5">{r.subject}</Tag>
-              </div>
-            ),
+            render: (_, r) => <TwoLine title={r.title} sub={r.subject} href={`/live/${r.id}`} />,
           },
           {
             title: "Teacher",
             dataIndex: "teacherName",
             width: 180,
-            render: (v: string) => v || <Tooltip title="Any teacher can start it in the studio"><span className="font-medium text-amber-600">Not assigned</span></Tooltip>,
+            render: (v: string) => v || <Tooltip title="Any teacher can start it in the studio"><span><Badge tone="amber">Not assigned</Badge></span></Tooltip>,
           },
           { title: "Status", dataIndex: "phase", width: 160, render: (v: AdminSession["phase"]) => <PhaseTag phase={v} /> },
           {
@@ -166,48 +165,31 @@ export function SessionsPanel({ batchId, faculty }: { batchId: string; faculty: 
                 <span className="text-slate-500">In the app</span>
               ),
           },
-          {
-            title: "",
-            key: "a",
-            width: 170,
-            fixed: "right",
-            render: (_, row) => (
-              <Space size={0}>
-                <Link href={`/live/${row.id}`} className="px-2">
-                  {row.heldInStudio ? "Report" : "Open"}
-                </Link>
-                {row.heldInStudio ? null : (
-                  <Button type="link" size="small" onClick={() => setEditing(row)}>
-                    Edit
-                  </Button>
-                )}
-                <Button
-                  type="link"
-                  size="small"
-                  danger
-                  disabled={row.phase === "live"}
-                  onClick={() =>
-                    modal.confirm({
-                      title: `Delete "${row.title}"?`,
-                      content: "Students will no longer see this class.",
-                      okText: "Delete",
-                      okButtonProps: { danger: true },
-                      onOk: () =>
-                        adminApi.sessionDelete(token!, row.id).then(
-                          () => {
-                            void message.success("Class deleted");
-                            refresh();
-                          },
-                          (e: unknown) => void message.error(errorText(e)),
-                        ),
-                    })
-                  }
-                >
-                  Delete
-                </Button>
-              </Space>
-            ),
-          },
+          actionColumn<AdminSession>((row) => (
+            <RowActions
+              actions={[
+                { key: "open", label: row.heldInStudio ? "Class report" : "Open class", icon: <EyeOutlined />, href: `/live/${row.id}` },
+                { key: "edit", label: "Edit", icon: <EditOutlined />, hidden: row.heldInStudio, onClick: () => setEditing(row) },
+                {
+                  key: "delete",
+                  label: "Delete",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  disabled: row.phase === "live",
+                  confirm: { title: `Delete "${row.title}"?`, content: "Students will no longer see this class.", okText: "Delete" },
+                  onClick: () =>
+                    adminApi.sessionDelete(token!, row.id).then(
+                      () => {
+                        void message.success("Class deleted");
+                        refresh();
+                      },
+                      (e: unknown) => void message.error(errorText(e)),
+                    ),
+                },
+              ]}
+            />
+          )),
         ]}
       />
       {editing ? (

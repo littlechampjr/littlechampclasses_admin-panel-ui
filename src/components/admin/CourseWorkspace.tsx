@@ -15,12 +15,10 @@ import {
   InputNumber,
   Modal,
   Radio,
-  Segmented,
   Select,
   Skeleton,
   Space,
   Switch,
-  Table,
   Tabs,
   Tag,
   Tooltip,
@@ -30,6 +28,7 @@ import {
   CalendarOutlined,
   CheckCircleOutlined,
   DeleteOutlined,
+  EditOutlined,
   ExportOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -57,12 +56,13 @@ import {
   PhaseTag,
   PhoneLink,
   StatCard,
-  Toolbar,
   When,
   errorText,
+  formatPhone,
   inr,
   useServerList,
 } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, IdCode, InfoGrid, ListToolbar, RowActions, SearchBox, TwoLine, actionColumn } from "@/components/admin/erp";
 import { SUBJECT_SUGGESTIONS } from "@/lib/subjects";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
@@ -195,14 +195,12 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
       <PageHeader
         crumbs={[{ label: "Courses", href: "/courses" }, { label: course?.title ?? "Course" }]}
         title={courseQ.isLoading ? <Skeleton.Input active /> : (course?.title ?? "Course")}
+        hint={course ? (course.marketingTitle && course.marketingTitle !== course.title ? course.marketingTitle : "Course workspace — details, faculty, batches, timetable, students and materials") : undefined}
         extra={
           course ? (
-            <Space size={6} wrap className="!mt-2">
+            <div className="mt-2">
               <CourseKind c={course} />
-              <Tag color={course.status === "published" ? "green" : "default"}>{course.status === "published" ? "Published" : "Draft"}</Tag>
-              {course.isActive ? null : <Tag color="red">Hidden</Tag>}
-              <Tag>{TRACKS.find((t) => t.value === course.track)?.label ?? course.track}</Tag>
-            </Space>
+            </div>
           ) : null
         }
       >
@@ -231,6 +229,50 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
         </Button>
       </PageHeader>
       <LoadError error={courseQ.error} />
+      {course ? (
+        <InfoGrid
+          items={[
+            { label: "Type", value: course.bookDemoEnabled ? "Demo class" : "Paid program" },
+            {
+              label: "Price",
+              value: (
+                <span>
+                  {inr(course.pricePaise / 100)}
+                  {course.compareAtPricePaise ? <span className="ml-2 text-sm font-normal text-slate-400 line-through">{inr(course.compareAtPricePaise / 100)}</span> : null}
+                </span>
+              ),
+            },
+            {
+              label: "Status",
+              value: (
+                <span className="inline-flex flex-wrap gap-1.5">
+                  {course.status === "published" ? <Badge tone="green" dot>Published</Badge> : <Badge>Draft</Badge>}
+                  {course.isActive ? null : <Badge tone="red">Hidden</Badge>}
+                </span>
+              ),
+            },
+            { label: "Track", value: TRACKS.find((t) => t.value === course.track)?.label ?? course.track },
+            { label: "Web address", value: <IdCode>/courses/{course.slug}</IdCode>, span: 2 },
+            { label: "Faculty", value: faculty.length ? faculty.map((f) => `${f.subjectLabel}: ${f.teacherName || "–"}`).join(" · ") : <span className="text-amber-600">No teachers yet</span>, span: 2 },
+            {
+              label: "Batches",
+              value: allBatches.length ? (
+                <span className="inline-flex flex-wrap gap-1.5">
+                  {allBatches.slice(0, 6).map((b) => (
+                    <IdCode key={b.id}>{b.code}</IdCode>
+                  ))}
+                  {allBatches.length > 6 ? <span className="text-sm text-slate-400">+{allBatches.length - 6}</span> : null}
+                </span>
+              ) : (
+                <span className="text-amber-600">None yet</span>
+              ),
+              span: 2,
+            },
+            { label: "Checkout", value: course.bookDemoEnabled ? "Book a demo" : course.purchaseFlowEnabled ? "Program checkout on" : "Checkout off" },
+            { label: "Tags", value: course.tags.length ? course.tags.join(", ") : "–" },
+          ]}
+        />
+      ) : null}
 
       <Tabs
         activeKey={tab}
@@ -569,7 +611,7 @@ type FacultyRow = { id: string; teacherId: string; subjectLabel: string; teacher
 
 function FacultyTab({ courseId, links, loading }: { courseId: string; links: FacultyRow[]; loading: boolean }) {
   const { token } = useAdminAuth();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [form] = Form.useForm<{ teacherId: string; subjectLabel: string }>();
@@ -603,14 +645,13 @@ function FacultyTab({ courseId, links, loading }: { courseId: string; links: Fac
       <div className="border-b border-slate-100 px-5 py-3 text-[13px] text-slate-500">
         Families see these teachers and subjects on the course page. When you add a class and pick a subject, its teacher here is suggested first.
       </div>
-      <Table<FacultyRow>
+      <DataTable<FacultyRow>
         rowKey="id"
         loading={loading}
         dataSource={links}
-        pagination={false}
         locale={{ emptyText: <EmptyState title="No teachers on this course" hint="Add who teaches each subject." /> }}
         columns={[
-          { title: "Subject", dataIndex: "subjectLabel", render: (v: string) => <Tag color="orange">{v}</Tag> },
+          { title: "Subject", dataIndex: "subjectLabel", render: (v: string) => <Badge tone="orange">{v}</Badge> },
           {
             title: "Teacher",
             key: "t",
@@ -637,34 +678,34 @@ function FacultyTab({ courseId, links, loading }: { courseId: string; links: Fac
                 </span>
               ) : (
                 <Tooltip title="Add a mobile number on the Teachers page so they can sign in at /teach">
-                  <Tag color="warning">No mobile number</Tag>
+                  <span>
+                    <Badge tone="amber">No mobile number</Badge>
+                  </span>
                 </Tooltip>
               );
             },
           },
           { title: "Upcoming classes", key: "u", width: 150, align: "right", render: (_, r) => byId.get(r.teacherId)?.upcomingClasses ?? "–" },
-          {
-            title: "",
-            key: "a",
-            width: 100,
-            render: (_, r) => (
-              <Button
-                type="link"
-                danger
-                onClick={() =>
-                  modal.confirm({
+          actionColumn<FacultyRow>((r) => (
+            <RowActions
+              actions={[
+                { key: "teacher", label: "Open teachers", icon: <UserOutlined />, href: "/teachers" },
+                {
+                  key: "remove",
+                  label: "Remove from course",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  confirm: {
                     title: `Remove ${r.teacherName || "this teacher"} from ${r.subjectLabel}?`,
                     content: "Classes already planned keep their teacher.",
                     okText: "Remove",
-                    okButtonProps: { danger: true },
-                    onOk: () => replace.mutateAsync(links.filter((l) => l.id !== r.id).map((l) => ({ teacherId: l.teacherId, subjectLabel: l.subjectLabel }))),
-                  })
-                }
-              >
-                Remove
-              </Button>
-            ),
-          },
+                  },
+                  onClick: () => replace.mutateAsync(links.filter((l) => l.id !== r.id).map((l) => ({ teacherId: l.teacherId, subjectLabel: l.subjectLabel }))),
+                },
+              ]}
+            />
+          )),
         ]}
       />
       <Modal title="Add a teacher to this course" open={adding} onCancel={() => setAdding(false)} onOk={() => form.submit()} confirmLoading={replace.isPending} okText="Add">
@@ -695,7 +736,7 @@ type BatchValues = { code: string; range: [Dayjs, Dayjs]; isActive: boolean };
 
 function BatchesTab({ courseId, onOpen }: { courseId: string; onOpen: (id: string, tab: TabKey) => void }) {
   const { token } = useAdminAuth();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<BatchRow | "new" | null>(null);
   const list = useServerList<BatchRow, { active?: boolean }>(["admin", "batches", courseId, "list"], (p) => adminApi.batchesList(token!, courseId, p));
@@ -719,29 +760,40 @@ function BatchesTab({ courseId, onOpen }: { courseId: string; onOpen: (id: strin
   });
   return (
     <Panel bodyClassName="p-0">
-      <Toolbar>
-        <Input.Search allowClear placeholder="Batch code" className="!w-56" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-        <Segmented
-          value={list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off"}
-          onChange={(v) => list.setFilter("active", v === "all" ? undefined : v === "on")}
-          options={[
-            { value: "all", label: "All" },
-            { value: "on", label: "Open" },
-            { value: "off", label: "Turned off" },
-          ]}
-        />
-        <Button type="primary" icon={<PlusOutlined />} className="!ml-auto" onClick={() => setEditing("new")}>
-          New batch
-        </Button>
-      </Toolbar>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 pt-3">
+        {(["all", "on", "off"] as const).map((k) => {
+          const on = (list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off") === k;
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => list.setFilter("active", k === "all" ? undefined : k === "on")}
+              className={`mb-3 h-8 rounded-full border px-3.5 text-[13px] font-medium transition ${
+                on ? "border-orange-500 bg-orange-50 text-orange-600" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"
+              }`}
+            >
+              {k === "all" ? "All" : k === "on" ? "Open" : "Turned off"}
+            </button>
+          );
+        })}
+      </div>
+      <ListToolbar
+        right={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
+            New batch
+          </Button>
+        }
+      >
+        <SearchBox placeholder="Search batch code…" value={list.search} onChange={list.setSearch} />
+      </ListToolbar>
       <div className="border-b border-slate-100 px-5 py-2.5 text-[13px] text-slate-500">
         Families can book or buy only batches that are turned on and end today or later. Past batches stay here so enrolled children keep their classes.
       </div>
-      <Table<BatchRow>
+      <DataTable<BatchRow>
         rowKey="id"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 900 }}
         locale={{ emptyText: <EmptyState title="No batches" hint="A batch is a group of children who take the same timetable, e.g. “A · Mon/Wed/Fri 5 PM”." /> }}
         columns={[
@@ -749,16 +801,18 @@ function BatchesTab({ courseId, onOpen }: { courseId: string; onOpen: (id: strin
             title: "Batch",
             dataIndex: "code",
             render: (v: string, r) => (
-              <Space size={6}>
-                <span className="font-semibold text-slate-800">{v}</span>
+              <Space size={8}>
+                <IdCode>{v}</IdCode>
                 {isPastBatch(r.endsAt) ? (
                   <Tooltip title="Ended — no longer offered for booking">
-                    <Tag>Past</Tag>
+                    <span>
+                      <Badge>Past</Badge>
+                    </span>
                   </Tooltip>
                 ) : r.isActive ? (
-                  dayjs(r.startsAt).isAfter(dayjs()) ? <Tag color="blue">Starts soon</Tag> : <Tag color="green">Running</Tag>
+                  dayjs(r.startsAt).isAfter(dayjs()) ? <Badge tone="blue">Starts soon</Badge> : <Badge tone="green" dot>Running</Badge>
                 ) : (
-                  <Tag color="red">Turned off</Tag>
+                  <Badge tone="red">Turned off</Badge>
                 )}
               </Space>
             ),
@@ -771,50 +825,37 @@ function BatchesTab({ courseId, onOpen }: { courseId: string; onOpen: (id: strin
           { title: "Students", dataIndex: "students", width: 110, align: "right" },
           { title: "Upcoming", dataIndex: "upcomingClasses", width: 120, align: "right" },
           { title: "Classes", dataIndex: "classes", width: 110, align: "right" },
-          {
-            title: "",
-            key: "a",
-            width: 370,
-            fixed: "right",
-            render: (_, r) => (
-              <Space size={0}>
-                <Button type="link" size="small" icon={<CalendarOutlined />} onClick={() => onOpen(r.id, "schedule")}>
-                  Timetable
-                </Button>
-                <Button type="link" size="small" icon={<UserOutlined />} onClick={() => onOpen(r.id, "students")}>
-                  Students
-                </Button>
-                <Button type="link" size="small" onClick={() => setEditing(r)}>
-                  Edit
-                </Button>
-                <Button
-                  type="link"
-                  size="small"
-                  danger
-                  onClick={() =>
-                    modal.confirm({
-                      title: `Delete batch ${r.code}?`,
-                      content: r.students
-                        ? `${r.students} children are in this batch. Deleting it also deletes its ${r.classes} classes, and they will lose them. Turn the batch off instead to stop new bookings.`
-                        : `Its ${r.classes} classes are deleted too.`,
-                      okText: "Delete",
-                      okButtonProps: { danger: true },
-                      onOk: () =>
-                        adminApi.batchDelete(token!, r.id).then(
-                          () => {
-                            void message.success("Batch deleted");
-                            refresh();
-                          },
-                          (e: unknown) => void message.error(errorText(e)),
-                        ),
-                    })
-                  }
-                >
-                  Delete
-                </Button>
-              </Space>
-            ),
-          },
+          actionColumn<BatchRow>((r) => (
+            <RowActions
+              actions={[
+                { key: "timetable", label: "Timetable", icon: <CalendarOutlined />, onClick: () => onOpen(r.id, "schedule") },
+                { key: "students", label: "Students", icon: <UserOutlined />, onClick: () => onOpen(r.id, "students") },
+                { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: () => setEditing(r) },
+                {
+                  key: "delete",
+                  label: "Delete",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  confirm: {
+                    title: `Delete batch ${r.code}?`,
+                    content: r.students
+                      ? `${r.students} children are in this batch. Deleting it also deletes its ${r.classes} classes, and they will lose them. Turn the batch off instead to stop new bookings.`
+                      : `Its ${r.classes} classes are deleted too.`,
+                    okText: "Delete",
+                  },
+                  onClick: () =>
+                    adminApi.batchDelete(token!, r.id).then(
+                      () => {
+                        void message.success("Batch deleted");
+                        refresh();
+                      },
+                      (e: unknown) => void message.error(errorText(e)),
+                    ),
+                },
+              ]}
+            />
+          )),
         ]}
       />
       {editing ? (
@@ -855,9 +896,28 @@ function BatchStudents({ batchId }: { batchId: string }) {
   const held = (list.query.data as { classesHeld?: number } | undefined)?.classesHeld ?? 0;
   return (
     <>
-      <Toolbar>
-        <Input.Search allowClear placeholder="Name or phone" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-        <Segmented
+      <ListToolbar
+        right={
+          <ExportButtons
+            rows={list.items}
+            fileName="batch-students"
+            title="Students in batch"
+            columns={[
+              { title: "Child", value: (r) => r.name },
+              { title: "Phone", value: (r) => r.phone },
+              { title: "Class", value: (r) => r.grade },
+              { title: "Joined through", value: (r) => r.source },
+              { title: "Since", value: (r) => r.since },
+              { title: "Attended", value: (r) => r.classesAttended },
+              { title: "Minutes", value: (r) => r.minutes },
+              { title: "Status", value: (r) => r.status },
+            ]}
+          />
+        }
+      >
+        <SearchBox placeholder="Search name or phone…" value={list.search} onChange={list.setSearch} />
+        <Select
+          className="!w-36"
           value={list.filters.status}
           onChange={(v) => list.setFilter("status", String(v))}
           options={[
@@ -866,28 +926,23 @@ function BatchStudents({ batchId }: { batchId: string }) {
             { value: "all", label: "All" },
           ]}
         />
-        <span className="ml-auto text-xs text-slate-500">{held} classes held so far</span>
-      </Toolbar>
-      <Table<BatchStudent>
+        <span className="text-xs text-slate-500">{held} classes held so far</span>
+      </ListToolbar>
+      <DataTable<BatchStudent>
         rowKey="enrollmentId"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 800 }}
         locale={{ emptyText: <EmptyState title="No children in this batch" hint="Children join by booking, buying, or being given access from their student page." /> }}
         columns={[
           {
             title: "Child",
             dataIndex: "name",
-            render: (v: string, r) => (
-              <Link href={`/students/${r.userId}`} className="font-medium">
-                {v || "No name yet"}
-              </Link>
-            ),
+            render: (v: string, r) => <TwoLine title={v || "No name yet"} sub={r.phone ? formatPhone(r.phone) : undefined} href={`/students/${r.userId}`} />,
           },
-          { title: "Phone", dataIndex: "phone", render: (v: string) => (v ? <PhoneLink phone={v} /> : "–") },
           { title: "Class", dataIndex: "grade", width: 80, render: (v: number | null) => (v ? `Class ${v}` : "–") },
-          { title: "Joined through", dataIndex: "source", render: (v: string) => <Tag>{v.replace(/_/g, " ")}</Tag> },
+          { title: "Joined through", dataIndex: "source", render: (v: string) => <Badge tone="blue">{v.replace(/_/g, " ")}</Badge> },
           { title: "Since", dataIndex: "since", render: (v: string) => <When at={v} withTime={false} /> },
           {
             title: "Attended",
@@ -901,7 +956,7 @@ function BatchStudents({ batchId }: { batchId: string }) {
             ),
           },
           { title: "Minutes", dataIndex: "minutes", align: "right", width: 90 },
-          { title: "Status", dataIndex: "status", width: 100, render: (v: string) => <Tag color={v === "active" ? "green" : "default"}>{v === "active" ? "Active" : "Stopped"}</Tag> },
+          { title: "Status", dataIndex: "status", width: 100, render: (v: string) => (v === "active" ? <Badge tone="green">Active</Badge> : <Badge>Stopped</Badge>) },
         ]}
       />
     </>
@@ -922,8 +977,8 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
   return (
     <div className="space-y-5">
       <Panel title="Class recordings and files" bodyClassName="p-0">
-        <Toolbar>
-          <Input.Search allowClear placeholder="Topic, subject or teacher" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+        <ListToolbar>
+          <SearchBox placeholder="Search topic, subject or teacher…" value={list.search} onChange={list.setSearch} />
           <Select
             allowClear
             placeholder="All batches"
@@ -932,7 +987,8 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
             onChange={(v) => list.setFilter("batchId", v)}
             options={batches.map((b) => ({ value: b.id, label: b.code }))}
           />
-          <Segmented
+          <Select
+            className="!w-44"
             value={list.filters.has}
             onChange={(v) => list.setFilter("has", v as "any" | "recording" | "files" | "")}
             options={[
@@ -942,15 +998,15 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
               { value: "any", label: "With either" },
             ]}
           />
-        </Toolbar>
+        </ListToolbar>
         <div className="border-b border-slate-100 px-5 py-2.5 text-[13px] text-slate-500">
           Add a recording or files from a class’s page. Children in that batch then find them under Class videos in the app and on the website.
         </div>
-        <Table<MaterialRow>
+        <DataTable<MaterialRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
-          pagination={{ ...list.pagination, className: "!px-5" }}
+          pager={list.pagination}
           scroll={{ x: 900 }}
           locale={{ emptyText: <EmptyState title="Nothing here yet" hint="Classes appear here once they have taken place." /> }}
           columns={[
@@ -958,16 +1014,7 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
             {
               title: "Class",
               key: "c",
-              render: (_, r) => (
-                <div>
-                  <Link href={`/live/${r.id}`} className="font-medium">
-                    {r.title}
-                  </Link>
-                  <div className="text-xs text-slate-500">
-                    {r.subject} · {r.teacherName || "no teacher"} · {r.batch}
-                  </div>
-                </div>
-              ),
+              render: (_, r) => <TwoLine title={r.title} sub={`${r.subject} · ${r.teacherName || "no teacher"} · ${r.batch}`} href={`/live/${r.id}`} />,
             },
             {
               title: "Recording",
@@ -1004,7 +1051,7 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
               title: "Held in app",
               dataIndex: "heldInStudio",
               width: 110,
-              render: (v: boolean) => (v ? <Tag icon={<VideoCameraOutlined />} color="green">Yes</Tag> : <Tag>No</Tag>),
+              render: (v: boolean) => (v ? <Badge tone="green"><VideoCameraOutlined /> Yes</Badge> : <Badge>No</Badge>),
             },
           ]}
         />
@@ -1018,15 +1065,15 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
         }
         bodyClassName="p-0"
       >
-        <Table<AssignmentRow>
+        <DataTable<AssignmentRow>
           rowKey="id"
           loading={homework.loading}
           dataSource={homework.items}
-          pagination={{ ...homework.pagination, className: "!px-5" }}
+          pager={homework.pagination}
           locale={{ emptyText: <EmptyState title="No homework for this course" /> }}
           columns={[
             { title: "Homework", dataIndex: "title", render: (v: string) => <span className="font-medium">{v}</span> },
-            { title: "Batch", dataIndex: "batchCode", render: (v: string) => v || "All batches" },
+            { title: "Batch", dataIndex: "batchCode", render: (v: string) => (v ? <IdCode>{v}</IdCode> : "All batches") },
             { title: "Due", dataIndex: "dueAt", render: (v: string) => <When at={v} /> },
             {
               title: "File",
@@ -1040,7 +1087,7 @@ function MaterialsTab({ courseId, batches }: { courseId: string; batches: BatchR
                   "–"
                 ),
             },
-            { title: "", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Tag color="green">Shown</Tag> : <Tag>Hidden</Tag>) },
+            { title: "Status", dataIndex: "isActive", width: 100, render: (v: boolean) => (v ? <Badge tone="green">Shown</Badge> : <Badge>Hidden</Badge>) },
           ]}
         />
       </Panel>

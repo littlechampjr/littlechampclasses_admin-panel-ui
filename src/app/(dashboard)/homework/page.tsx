@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Button, DatePicker, Drawer, Form, Input, Popconfirm, Segmented, Space, Switch, Table, Tag } from "antd";
-import { PaperClipOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, DatePicker, Drawer, Form, Input, Switch } from "antd";
+import { DeleteOutlined, EditOutlined, PaperClipOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { adminApi, type AssignmentRow } from "@/lib/api/adminApi";
-import { CourseBatchSelect, CourseSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
+import { CourseBatchSelect, CourseSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, When, errorText, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, IdCode, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts } from "@/components/admin/erp";
+
+const WHEN = ["all", "upcoming", "past"] as const;
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Values = { courseId: string; batchId?: string | null; title: string; description?: string; dueAt: Dayjs; attachmentUrl?: string; isActive: boolean };
@@ -23,6 +26,7 @@ export default function HomeworkPage() {
     initialFilters: { when: "all" },
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "assignments"] });
+  const counts = useTabCounts(["admin", "assignments"], WHEN, (when) => adminApi.assignmentsList(token!, { page: 1, limit: 1, when }));
 
   const save = useMutation<unknown, unknown, Values>({
     mutationFn: (v) => {
@@ -60,40 +64,52 @@ export default function HomeworkPage() {
         </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<Filters["when"]>
+        value={list.filters.when}
+        onChange={(v) => list.setFilter("when", v)}
+        tabs={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "upcoming", label: "Due ahead", count: counts.upcoming },
+          { value: "past", label: "Past due", count: counts.past },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Segmented
-            value={list.filters.when}
-            onChange={(v) => list.setFilter("when", v as Filters["when"])}
-            options={[
-              { value: "all", label: "All" },
-              { value: "upcoming", label: "Due ahead" },
-              { value: "past", label: "Past due" },
-            ]}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="homework"
+              title="Homework"
+              columns={[
+                { title: "Title", value: (r) => r.title },
+                { title: "Instructions", value: (r) => r.description },
+                { title: "Course", value: (r) => r.course },
+                { title: "Batch", value: (r) => r.batchCode || "All batches" },
+                { title: "Due", value: (r) => dayjs(r.dueAt).format("D MMM YYYY, h:mm A") },
+                { title: "File", value: (r) => r.attachmentUrl },
+                { title: "Shown", value: (r) => r.isActive },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search title or instructions…" value={list.search} onChange={list.setSearch} />
           <CourseSelect allowClear placeholder="All courses" className="!w-64" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
-          <Input.Search allowClear placeholder="Title or description" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-        </Toolbar>
-        <Table<AssignmentRow>
+        </ListToolbar>
+        <DataTable<AssignmentRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
-          pagination={{ ...list.pagination, className: "!px-5" }}
-          scroll={{ x: 900 }}
+          pager={list.pagination}
+          scroll={{ x: 960 }}
           locale={{ emptyText: <EmptyState title="No homework" /> }}
           columns={[
             {
               title: "Homework",
               dataIndex: "title",
-              render: (v: string, r) => (
-                <div>
-                  <div className="font-medium text-slate-800">{v}</div>
-                  {r.description ? <div className="line-clamp-1 text-xs text-slate-500">{r.description}</div> : null}
-                </div>
-              ),
+              render: (v: string, r) => <TwoLine title={v} sub={r.description || undefined} />,
             },
             { title: "Course", dataIndex: "course", width: 220 },
-            { title: "Batch", dataIndex: "batchCode", width: 120, render: (v: string) => v || <span className="text-slate-500">All batches</span> },
+            { title: "Batch", dataIndex: "batchCode", width: 120, render: (v: string) => (v ? <IdCode>{v}</IdCode> : <span className="text-slate-500">All batches</span>) },
             {
               title: "Due",
               dataIndex: "dueAt",
@@ -117,24 +133,24 @@ export default function HomeworkPage() {
                   "–"
                 ),
             },
-            { title: "", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Tag color="green">Shown</Tag> : <Tag>Hidden</Tag>) },
-            {
-              title: "",
-              key: "a",
-              width: 140,
-              render: (_, row) => (
-                <Space size={0}>
-                  <Button type="link" size="small" onClick={() => setEditing(row)}>
-                    Edit
-                  </Button>
-                  <Popconfirm title="Delete this homework?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => del.mutate(row.id)}>
-                    <Button type="link" size="small" danger>
-                      Delete
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
+            { title: "Status", dataIndex: "isActive", width: 100, render: (v: boolean) => (v ? <Badge tone="green">Shown</Badge> : <Badge>Hidden</Badge>) },
+            actionColumn<AssignmentRow>((row) => (
+              <RowActions
+                actions={[
+                  { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: () => setEditing(row) },
+                  { key: "file", label: "Open file", icon: <PaperClipOutlined />, hidden: !row.attachmentUrl, onClick: () => window.open(row.attachmentUrl, "_blank", "noopener") },
+                  {
+                    key: "delete",
+                    label: "Delete",
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    divider: true,
+                    confirm: { title: "Delete this homework?", okText: "Delete" },
+                    onClick: () => del.mutateAsync(row.id),
+                  },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

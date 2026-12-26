@@ -3,12 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Avatar, Button, Drawer, Form, Input, InputNumber, Popconfirm, Segmented, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload } from "antd";
-import { DeleteOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
+import { App, Avatar, Button, Drawer, Form, Input, InputNumber, Select, Space, Switch, Tooltip, Typography, Upload } from "antd";
+import { DeleteOutlined, EditOutlined, PhoneOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import type { UploadRequestOption } from "@rc-component/upload/lib/interface";
 import { ApiError } from "@/lib/api/http";
 import { adminApi, type TeacherRow } from "@/lib/api/adminApi";
-import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, PhoneLink, Toolbar, useServerList } from "@/components/admin/shared";
+import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, PhoneLink, formatPhone, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts } from "@/components/admin/erp";
+
+const TABS = ["all", "on", "off"] as const;
+type Tab = (typeof TABS)[number];
+const activeOf = (t: Tab) => (t === "all" ? undefined : t === "on");
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Filters = { active?: boolean; hasPhone?: boolean; courseId?: string };
@@ -36,6 +41,8 @@ export default function TeachersPage() {
   const [uploading, setUploading] = useState(false);
 
   const list = useServerList<TeacherRow, Filters>(["admin", "teachers", "list"], (p) => adminApi.teachersList(token!, p));
+  const counts = useTabCounts(["admin", "teachers"], TABS, (t) => adminApi.teachersList(token!, { page: 1, limit: 1, active: activeOf(t) }));
+  const tab: Tab = list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off";
 
   useEffect(() => {
     if (!open) return;
@@ -166,18 +173,34 @@ export default function TeachersPage() {
         </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<Tab>
+        value={tab}
+        onChange={(t) => list.setFilter("active", activeOf(t))}
+        tabs={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "on", label: "Active", count: counts.on },
+          { value: "off", label: "Inactive", count: counts.off },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Input.Search allowClear placeholder="Name, subject or mobile" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-          <Segmented
-            value={list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off"}
-            onChange={(v) => list.setFilter("active", v === "all" ? undefined : v === "on")}
-            options={[
-              { value: "all", label: "All" },
-              { value: "on", label: "Active" },
-              { value: "off", label: "Inactive" },
-            ]}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="teachers"
+              title="Teachers"
+              columns={[
+                { title: "Name", value: (r) => r.name },
+                { title: "Mobile", value: (r) => (r.phone ? formatPhone(r.phone) : "") },
+                { title: "Teaches", value: (r) => r.courses.map((c) => `${c.subject} · ${c.course}`).join("; ") },
+                { title: "Subjects", value: (r) => r.subjectExpertise.join(", ") },
+                { title: "Upcoming classes", value: (r) => r.upcomingClasses },
+                { title: "Active", value: (r) => r.isActive !== false },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search name, subject or mobile…" value={list.search} onChange={list.setSearch} />
           <Select
             allowClear
             placeholder="Studio sign-in"
@@ -190,28 +213,28 @@ export default function TeachersPage() {
             ]}
           />
           <CourseSelect allowClear placeholder="Any course" className="!w-60" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
-        </Toolbar>
-        <Table<TeacherRow>
+        </ListToolbar>
+        <DataTable<TeacherRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
-          pagination={{ ...list.pagination, className: "!px-5" }}
-          scroll={{ x: 1000 }}
+          pager={list.pagination}
+          scroll={{ x: 1050 }}
           locale={{ emptyText: <EmptyState title="No teachers" /> }}
           columns={[
             {
               title: "Teacher",
               dataIndex: "name",
               render: (v: string, row) => (
-                <div className="flex items-center gap-3">
-                  <Avatar src={row.imageUrl || undefined} size={40} className="!bg-orange-500">
-                    {v?.[0] ?? "?"}
-                  </Avatar>
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-800">{v}</div>
-                    <div className="truncate text-xs text-slate-500">{row.bioLine || row.modalTagline}</div>
-                  </div>
-                </div>
+                <TwoLine
+                  title={v}
+                  sub={row.bioLine || row.modalTagline || undefined}
+                  leading={
+                    <Avatar src={row.imageUrl || undefined} size={40} className="!bg-orange-500">
+                      {v?.[0] ?? "?"}
+                    </Avatar>
+                  }
+                />
               ),
             },
             {
@@ -222,9 +245,9 @@ export default function TeachersPage() {
                   <Space size={[4, 4]} wrap>
                     {v.map((c) => (
                       <Link key={`${c.courseId}-${c.subject}`} href={`/courses/${c.courseId}`}>
-                        <Tag color="orange" variant="filled">
+                        <Badge tone="orange">
                           {c.subject} · {c.course}
-                        </Tag>
+                        </Badge>
                       </Link>
                     ))}
                   </Space>
@@ -243,7 +266,9 @@ export default function TeachersPage() {
                   <PhoneLink phone={v} />
                 ) : (
                   <Tooltip title="Add a mobile number so they can host live classes">
-                    <Tag color="warning">No mobile number</Tag>
+                    <span>
+                      <Badge tone="amber">No mobile number</Badge>
+                    </span>
                   </Tooltip>
                 ),
             },
@@ -255,29 +280,27 @@ export default function TeachersPage() {
               width: 80,
               render: (v: boolean, row) => <Switch size="small" checked={v !== false} onChange={(checked) => patch.mutate({ id: row.id, body: { isActive: checked } })} />,
             },
-            {
-              title: "",
-              key: "a",
-              width: 140,
-              render: (_, row) => (
-                <Space size={0}>
-                  <Button type="link" size="small" onClick={() => edit(row)}>
-                    Edit
-                  </Button>
-                  <Popconfirm
-                    title={`Delete ${row.name}?`}
-                    description={row.courses.length ? "They are also removed from their courses' faculty." : undefined}
-                    okText="Delete"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => del.mutate(row.id)}
-                  >
-                    <Button type="link" size="small" danger>
-                      Delete
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
+            actionColumn<TeacherRow>((row) => (
+              <RowActions
+                actions={[
+                  { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: () => edit(row) },
+                  { key: "call", label: "Call", icon: <PhoneOutlined />, hidden: !row.phone, onClick: () => (window.location.href = `tel:+91${row.phone.replace(/\D/g, "").slice(-10)}`) },
+                  {
+                    key: "delete",
+                    label: "Delete",
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    divider: true,
+                    confirm: {
+                      title: `Delete ${row.name}?`,
+                      content: row.courses.length ? "They are also removed from their courses' faculty." : undefined,
+                      okText: "Delete",
+                    },
+                    onClick: () => del.mutateAsync(row.id),
+                  },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

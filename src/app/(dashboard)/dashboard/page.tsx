@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Segmented, Skeleton, Tooltip } from "antd";
+import { Button, Skeleton, Tooltip } from "antd";
 import {
   ArrowRightOutlined,
   CalendarOutlined,
+  ScheduleOutlined,
   PhoneOutlined,
   RiseOutlined,
   ShoppingCartOutlined,
@@ -16,7 +17,7 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { adminApi } from "@/lib/api/adminApi";
-import { Ago, EmptyState, LoadError, PageHeader, Panel, PayStatusTag, PhaseTag, PhoneLink, StatCard, inr } from "@/components/admin/shared";
+import { Ago, EmptyState, LoadError, Panel, PayStatusTag, PhaseTag, PhoneLink, StatCard, inr } from "@/components/admin/shared";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Range = "today" | "last7" | "last30";
@@ -31,7 +32,7 @@ function Bars({ points, format }: { points: { date: string; value: number }[]; f
   const max = Math.max(1, ...points.map((p) => p.value));
   if (points.every((p) => p.value === 0)) return <EmptyState title="Nothing yet in the last 30 days" />;
   return (
-    <div className="flex h-40 items-end gap-[3px]">
+    <div className="flex h-48 items-end gap-[3px] border-b border-l border-dashed border-slate-200 pl-1">
       {points.map((p) => (
         <Tooltip key={p.date} title={`${dayjs(p.date).format("ddd D MMM")}: ${format(p.value)}`}>
           <div className="flex h-full flex-1 items-end">
@@ -79,26 +80,45 @@ export default function DashboardPage() {
   const live = o?.classesToday.filter((c) => c.phase === "live") ?? [];
   const noTeacher = o?.classesToday.filter((c) => !c.hasTeacher && c.phase !== "ended") ?? [];
 
+  const name = admin?.email ? admin.email.split("@")[0]! : "";
+  const ranges: { value: Range; label: string }[] = [
+    { value: "today", label: "Today" },
+    { value: "last7", label: "7 days" },
+    { value: "last30", label: "30 days" },
+  ];
+
   return (
     <div>
-      <PageHeader
-        title={`${greeting()}${admin?.email ? `, ${admin.email.split("@")[0]}` : ""} 👋`}
-        hint={`Here is Little Champ Junior today, ${dayjs().format("dddd D MMMM")}.`}
-      >
-        <Segmented<Range>
-          value={range}
-          onChange={setRange}
-          options={[
-            { value: "today", label: "Today" },
-            { value: "last7", label: "7 days" },
-            { value: "last30", label: "30 days" },
-          ]}
-        />
-      </PageHeader>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="m-0 text-[28px] font-bold leading-tight tracking-tight text-orange-500">
+            Welcome {name ? name.charAt(0).toUpperCase() + name.slice(1) : "back"},
+          </h1>
+          <div className="mt-1 text-sm text-slate-500">
+            {greeting()} — here is Little Champ Junior on {dayjs().format("dddd, D MMMM YYYY")}.
+          </div>
+        </div>
+        <div role="tablist" aria-label="Period" className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          {ranges.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              role="tab"
+              aria-selected={range === r.value}
+              onClick={() => setRange(r.value)}
+              className={`rounded-md px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                range === r.value ? "bg-orange-500 text-white shadow-sm" : "text-slate-600 hover:bg-orange-50 hover:text-orange-600"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <LoadError error={overview.error} />
 
       {live.length ? (
-        <Link href={`/live/${live[0]!.id}`} className="mb-5 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 px-5 py-3 text-white shadow-lg shadow-orange-500/20">
+        <Link href={`/live/${live[0]!.id}`} className="mb-5 flex items-center gap-3 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 px-5 py-3 text-white shadow-lg shadow-orange-500/20">
           <span className="relative flex size-3">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
             <span className="relative inline-flex size-3 rounded-full bg-white" />
@@ -112,35 +132,17 @@ export default function DashboardPage() {
         </Link>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Live now" value={o?.liveNow ?? 0} icon={<VideoCameraOutlined />} tone="red" href="/live" loading={overview.isLoading} />
-        <StatCard
-          label="Classes today"
-          value={o?.classesToday.length ?? 0}
-          hint={noTeacher.length ? `${noTeacher.length} without a teacher` : "All have a teacher"}
-          icon={<CalendarOutlined />}
-          tone="blue"
-          href="/live"
-          loading={overview.isLoading}
-        />
-        <StatCard
-          label="Calls due"
-          value={o?.leads.dueToday ?? 0}
-          hint={o?.leads.overdue ? `${o.leads.overdue} overdue` : "Nothing overdue"}
-          icon={<PhoneOutlined />}
-          tone="orange"
-          href="/leads?due=today"
-          loading={overview.isLoading}
-        />
-        <StatCard label="New leads today" value={o?.leads.newToday ?? 0} hint={`${o?.leads.byCallStatus.new ?? 0} not called yet`} icon={<UserAddOutlined />} tone="violet" href="/leads" loading={overview.isLoading} />
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         <StatCard
           label={`Revenue · ${rangeLabel}`}
           value={inr(sales?.revenueRupees ?? 0)}
-          hint={`${sales?.demoBookings ?? 0} demos · ${sales?.programSales ?? 0} programs`}
+          hint="Demo bookings and programs"
           icon={<RiseOutlined />}
           tone="green"
           loading={overview.isLoading}
         />
+        <StatCard label={`Demo bookings · ${rangeLabel}`} value={sales?.demoBookings ?? 0} icon={<CalendarOutlined />} tone="orange" href="/leads?source=book_demo" loading={overview.isLoading} />
+        <StatCard label={`Programs sold · ${rangeLabel}`} value={sales?.programSales ?? 0} icon={<ShoppingCartOutlined />} tone="blue" loading={overview.isLoading} />
         <StatCard
           label="Students"
           value={(o?.students.total ?? 0).toLocaleString("en-IN")}
@@ -150,8 +152,63 @@ export default function DashboardPage() {
           href="/students"
           loading={overview.isLoading}
         />
+        <StatCard label="Live now" value={o?.liveNow ?? 0} icon={<VideoCameraOutlined />} tone="red" href="/live" loading={overview.isLoading} />
+        <StatCard
+          label="Classes today"
+          value={o?.classesToday.length ?? 0}
+          hint={noTeacher.length ? `${noTeacher.length} without a teacher` : "All have a teacher"}
+          icon={<ScheduleOutlined />}
+          tone="sky"
+          href="/live"
+          loading={overview.isLoading}
+        />
+        <StatCard
+          label="Calls due today"
+          value={o?.leads.dueToday ?? 0}
+          hint={o?.leads.overdue ? `${o.leads.overdue} overdue` : "Nothing overdue"}
+          icon={<PhoneOutlined />}
+          tone="amber"
+          href="/leads?due=today"
+          loading={overview.isLoading}
+        />
+        <StatCard
+          label="New leads today"
+          value={o?.leads.newToday ?? 0}
+          hint={`${o?.leads.byCallStatus.new ?? 0} not called yet · ${o?.students.activeEnrollments ?? 0} active enrolments`}
+          icon={<UserAddOutlined />}
+          tone="violet"
+          href="/leads"
+          loading={overview.isLoading}
+        />
       </div>
 
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <Panel
+          title="Program revenue — last 30 days"
+          extra={<span className="text-sm font-semibold text-slate-700">{inr(o?.sales.last30.revenueRupees ?? 0)}</span>}
+        >
+          {revenue.isLoading ? (
+            <Skeleton active />
+          ) : (
+            <Bars points={last30((revenue.data?.points ?? []).map((p) => ({ date: p.date, v: p.amountRupees })))} format={inr} />
+          )}
+          <div className="mt-2 text-xs text-slate-500">Program purchases. Demo bookings are counted in the revenue card above.</div>
+        </Panel>
+        <Panel
+          title="New program joins — last 30 days"
+          extra={
+            <span className="text-sm text-slate-600">
+              <ShoppingCartOutlined /> {o?.students.activeEnrollments ?? 0} active enrolments
+            </span>
+          }
+        >
+          {enroll.isLoading ? (
+            <Skeleton active />
+          ) : (
+            <Bars points={last30((enroll.data?.points ?? []).map((p) => ({ date: p.date, v: p.count })))} format={(n) => `${n} joined`} />
+          )}
+        </Panel>
+      </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-5">
         <Panel
           className="xl:col-span-3"
@@ -247,33 +304,6 @@ export default function DashboardPage() {
         </Panel>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <Panel
-          title="Money in · last 30 days"
-          extra={<span className="text-sm font-semibold text-slate-700">{inr(o?.sales.last30.revenueRupees ?? 0)}</span>}
-        >
-          {revenue.isLoading ? (
-            <Skeleton active />
-          ) : (
-            <Bars points={last30((revenue.data?.points ?? []).map((p) => ({ date: p.date, v: p.amountRupees })))} format={inr} />
-          )}
-          <div className="mt-2 text-xs text-slate-500">Program purchases. Demo bookings are counted in the revenue card above.</div>
-        </Panel>
-        <Panel
-          title="New program joins · last 30 days"
-          extra={
-            <span className="text-sm text-slate-600">
-              <ShoppingCartOutlined /> {o?.students.activeEnrollments ?? 0} active enrolments
-            </span>
-          }
-        >
-          {enroll.isLoading ? (
-            <Skeleton active />
-          ) : (
-            <Bars points={last30((enroll.data?.points ?? []).map((p) => ({ date: p.date, v: p.count })))} format={(n) => `${n} joined`} />
-          )}
-        </Panel>
-      </div>
     </div>
   );
 }

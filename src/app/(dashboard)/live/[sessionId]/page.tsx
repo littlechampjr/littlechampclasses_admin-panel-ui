@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Form, Input, Popconfirm, Progress, Space, Spin, Switch, Table, Tabs, Tag, Typography } from "antd";
+import { Button, Card, Form, Input, Popconfirm, Progress, Space, Spin, Switch, Tabs, Typography } from "antd";
+import { DeleteOutlined, LoginOutlined, UserDeleteOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
-import { LoadError, PageHeader, PhaseTag, RankTable, useAction, useManageApi } from "@/components/admin/shared";
+import { LoadError, PageHeader, Panel, PhaseTag, RankTable, useAction, useManageApi } from "@/components/admin/shared";
+import { Badge, DataTable, InfoGrid, RowActions, TwoLine, actionColumn } from "@/components/admin/erp";
 import type { LiveDetail, Materials } from "@/lib/api/manageApi";
 
 const key = (id: string) => ["admin", "live", "detail", id];
@@ -25,16 +26,16 @@ export default function LiveClassPage() {
   const live = c.phase === "live";
 
   return (
-    <div className="space-y-4">
-      <Link href="/live">← Live classes</Link>
+    <div>
       <PageHeader
+        crumbs={[{ label: "Live classes", href: "/live" }, { label: c.title }]}
         title={
-          <Space>
+          <span className="inline-flex flex-wrap items-center gap-3">
             {c.title}
             <PhaseTag phase={c.phase} />
-          </Space>
+          </span>
         }
-        hint={`${c.subject} · ${c.teacherName || "No teacher yet"} · ${dayjs(c.startsAt).format("ddd D MMM, h:mm A")} · ${c.durationMinutes} min`}
+        hint={`${c.subject} · ${dayjs(c.startsAt).format("ddd D MMM, h:mm A")}`}
       >
         {live ? (
           <Space>
@@ -61,8 +62,20 @@ export default function LiveClassPage() {
         ) : null}
       </PageHeader>
       <LoadError error={detail.error} />
+      <InfoGrid
+        items={[
+          { label: "Subject", value: c.subject || "–" },
+          { label: "Teacher", value: c.teacherName || <span className="text-amber-600">Not assigned</span> },
+          { label: "Starts", value: dayjs(c.startsAt).format("ddd D MMM YYYY, h:mm A") },
+          { label: "Duration", value: `${c.durationMinutes} min` },
+          { label: "Students came", value: `${c.report.attended} of ${c.report.students.length}` },
+          { label: "Average rating", value: c.report.averageRating ? `${c.report.averageRating} / 5` : "Not rated yet" },
+          { label: "Chat", value: live ? (c.chatEnabled ? <Badge tone="green">On</Badge> : <Badge tone="amber">Paused</Badge>) : `${c.messages.length} messages` },
+          { label: "Recording", value: c.recordingUrl ? <a href={c.recordingUrl} target="_blank" rel="noreferrer">Watch</a> : <span className="text-slate-400">Not added</span> },
+        ]}
+      />
 
-      <Card>
+      <Panel bodyClassName="px-5 pb-5 pt-1">
         <Tabs
           items={[
             { key: "chat", label: `Chat (${c.messages.length})`, children: <Chat c={c} action={action} /> },
@@ -70,13 +83,17 @@ export default function LiveClassPage() {
             {
               key: "ranks",
               label: "Leaderboard",
-              children: <RankTable rows={c.leaderboard} empty="Ranks appear once students answer a poll" />,
+              children: (
+                <div className="overflow-hidden rounded-lg border border-slate-200">
+                  <RankTable rows={c.leaderboard} empty="Ranks appear once students answer a poll" />
+                </div>
+              ),
             },
             { key: "polls", label: `Polls (${c.polls.length})`, children: <Polls c={c} /> },
             { key: "materials", label: "Recording & notes", children: <MaterialsForm c={c} action={action} /> },
           ]}
         />
-      </Card>
+      </Panel>
     </div>
   );
 }
@@ -86,10 +103,11 @@ type Action = ReturnType<typeof useAction>;
 function Chat({ c, action }: { c: LiveDetail; action: Action }) {
   const api = useManageApi();
   return (
-    <Table
+    <DataTable
       size="small"
+      className="overflow-hidden rounded-lg border border-slate-200"
       rowKey="id"
-      pagination={{ pageSize: 50, hideOnSinglePage: true }}
+      pagination={{ pageSize: 50, hideOnSinglePage: true, className: "!px-4" }}
       dataSource={[...c.messages].reverse()}
       locale={{ emptyText: "No messages" }}
       columns={[
@@ -99,9 +117,9 @@ function Chat({ c, action }: { c: LiveDetail; action: Action }) {
           dataIndex: "name",
           width: 200,
           render: (v: string, m) => (
-            <>
-              {v} {m.role === "teacher" ? <Tag color="orange">Teacher</Tag> : null}
-            </>
+            <span className="inline-flex items-center gap-2 font-medium">
+              {v} {m.role === "teacher" ? <Badge tone="orange">Teacher</Badge> : null}
+            </span>
           ),
         },
         {
@@ -109,22 +127,23 @@ function Chat({ c, action }: { c: LiveDetail; action: Action }) {
           dataIndex: "text",
           render: (v: string, m) => (m.deleted ? <Typography.Text delete type="secondary">{v}</Typography.Text> : v),
         },
-        {
-          title: "",
-          width: 110,
-          render: (_, m) =>
-            m.deleted ? (
-              <Typography.Text type="secondary">Removed</Typography.Text>
-            ) : (
-              <Button
-                type="link"
-                danger
-                onClick={() => action.mutate({ run: () => api.liveDeleteMessage(c.id, m.id), done: "Message removed" })}
-              >
-                Remove
-              </Button>
-            ),
-        },
+        actionColumn<LiveDetail["messages"][number]>((m) =>
+          m.deleted ? (
+            <Badge>Removed</Badge>
+          ) : (
+            <RowActions
+              actions={[
+                {
+                  key: "remove",
+                  label: "Remove message",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  onClick: () => action.mutate({ run: () => api.liveDeleteMessage(c.id, m.id), done: "Message removed" }),
+                },
+              ]}
+            />
+          ),
+        ),
       ]}
     />
   );
@@ -141,52 +160,53 @@ function Students({ c, action }: { c: LiveDetail; action: Action }) {
         {report.attended} of {report.students.length} students came ·{" "}
         {report.averageRating ? `rated ${report.averageRating} out of 5` : "not rated yet"}
       </Typography.Paragraph>
-      <Table
+      <DataTable
         size="small"
+        className="overflow-hidden rounded-lg border border-slate-200"
         rowKey="userId"
-        pagination={false}
         dataSource={report.students}
         scroll={{ x: true }}
         columns={[
-          { title: "Student", dataIndex: "name", render: (v: string, s) => <Link href={`/students/${s.userId}`}>{v}</Link> },
+          { title: "Student", dataIndex: "name", render: (v: string, s) => <TwoLine title={v} href={`/students/${s.userId}`} /> },
           {
             title: "Attendance",
             render: (_, s) =>
               removed.has(s.userId) ? (
-                <Tag color="red">Removed</Tag>
+                <Badge tone="red">Removed</Badge>
               ) : hands.has(s.userId) ? (
-                <Tag color="gold">{hands.get(s.userId) === "speaking" ? "Speaking" : "Hand raised"}</Tag>
+                <Badge tone="amber">{hands.get(s.userId) === "speaking" ? "Speaking" : "Hand raised"}</Badge>
               ) : s.attended ? (
-                <Tag color="green">Present</Tag>
+                <Badge tone="green">Present</Badge>
               ) : (
-                <Tag>Absent</Tag>
+                <Badge>Absent</Badge>
               ),
           },
           { title: "Minutes", render: (_, s) => (s.attended ? s.minutes : "–") },
           { title: "Polls right", render: (_, s) => (s.attended ? `${s.correct}/${report.polls}` : "–") },
           { title: "Rating", render: (_, s) => (s.rating ? `${s.rating}/5` : "–") },
-          {
-            title: "",
-            render: (_, s) =>
-              removed.has(s.userId) ? (
-                <Button
-                  type="link"
-                  onClick={() => action.mutate({ run: () => api.liveStudent(c.id, s.userId, "allow"), done: `${s.name} can join again` })}
-                >
-                  Let back in
-                </Button>
-              ) : c.phase === "live" && s.attended ? (
-                <Popconfirm
-                  title={`Remove ${s.name} from this class?`}
-                  okText="Remove"
-                  onConfirm={() => action.mutate({ run: () => api.liveStudent(c.id, s.userId, "remove"), done: `${s.name} was removed` })}
-                >
-                  <Button type="link" danger>
-                    Remove
-                  </Button>
-                </Popconfirm>
-              ) : null,
-          },
+          actionColumn<LiveDetail["report"]["students"][number]>((s) => (
+            <RowActions
+              actions={[
+                {
+                  key: "allow",
+                  label: "Let back in",
+                  icon: <LoginOutlined />,
+                  hidden: !removed.has(s.userId),
+                  onClick: () => action.mutate({ run: () => api.liveStudent(c.id, s.userId, "allow"), done: `${s.name} can join again` }),
+                },
+                {
+                  key: "remove",
+                  label: "Remove from class",
+                  icon: <UserDeleteOutlined />,
+                  danger: true,
+                  hidden: removed.has(s.userId) || !(c.phase === "live" && s.attended),
+                  confirm: { title: `Remove ${s.name} from this class?`, okText: "Remove" },
+                  onClick: () => action.mutateAsync({ run: () => api.liveStudent(c.id, s.userId, "remove"), done: `${s.name} was removed` }),
+                },
+                { key: "open", label: "Open student", href: `/students/${s.userId}` },
+              ]}
+            />
+          )),
         ]}
       />
     </>
@@ -205,7 +225,7 @@ function Polls({ c }: { c: LiveDetail }) {
               <div key={i}>
                 <div className="flex justify-between gap-3">
                   <span className={i === p.correctIndex ? "font-semibold" : ""}>
-                    {o} {i === p.correctIndex ? <Tag color="green">Right answer</Tag> : null}
+                    {o} {i === p.correctIndex ? <Badge tone="green">Right answer</Badge> : null}
                   </span>
                   <span>{p.counts[i]}</span>
                 </div>

@@ -1,14 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Form, Input, InputNumber, Radio, Select, Switch, Table, Tag, Tooltip } from "antd";
-import { PlusOutlined } from "@ant-design/icons";
+import { App, Button, Drawer, Form, Input, InputNumber, Radio, Select, Switch, Tooltip } from "antd";
+import { CheckCircleOutlined, EyeInvisibleOutlined, EyeOutlined, PlusOutlined, StopOutlined } from "@ant-design/icons";
 import { adminApi, type CourseRow } from "@/lib/api/adminApi";
 import { CourseKind, TRACKS } from "@/components/admin/courseBits";
-import { EmptyState, LoadError, PageHeader, Panel, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
+import { EmptyState, LoadError, PageHeader, Panel, When, errorText, inr, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts } from "@/components/admin/erp";
+
+const STATUSES = ["all", "published", "draft"] as const;
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Filters = {
@@ -30,6 +32,7 @@ export default function CoursesAdminPage() {
     initialFilters: { status: "all", sort: "updated" },
   });
   const f = list.filters;
+  const counts = useTabCounts(["admin", "courses"], STATUSES, (status) => adminApi.coursesList(token!, { page: 1, limit: 1, status }));
 
   const bulk = useMutation({
     mutationFn: (payload: { courseIds: string[]; action: "deactivate" | "publish" | "draft" }) => adminApi.courseBulk(token!, payload),
@@ -65,19 +68,38 @@ export default function CoursesAdminPage() {
         </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<Filters["status"]>
+        value={f.status}
+        onChange={(v) => list.setFilter("status", v)}
+        tabs={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "published", label: "Published", count: counts.published },
+          { value: "draft", label: "Draft (hidden)", count: counts.draft },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Input.Search allowClear placeholder="Search title or slug" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-          <Select
-            className="!w-36"
-            value={f.status}
-            onChange={(v) => list.setFilter("status", v)}
-            options={[
-              { value: "all", label: "All statuses" },
-              { value: "published", label: "Published" },
-              { value: "draft", label: "Draft (hidden)" },
-            ]}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="courses"
+              title="Courses"
+              columns={[
+                { title: "Title", value: (r) => r.marketingTitle || r.title },
+                { title: "Web address", value: (r) => `/${r.slug}` },
+                { title: "Type", value: (r) => (r.bookDemoEnabled ? "Demo class" : "Paid program") },
+                { title: "Price (₹)", value: (r) => r.pricePaise / 100 },
+                { title: "Status", value: (r) => (r.status === "draft" ? "Draft" : r.isActive ? "Live" : "Inactive") },
+                { title: "Faculty", value: (r) => r.faculty },
+                { title: "Batches", value: (r) => r.batches },
+                { title: "Students", value: (r) => r.students },
+                { title: "Upcoming classes", value: (r) => r.upcomingClasses },
+                { title: "Edited", value: (r) => r.updatedAt },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search title or web address…" value={list.search} onChange={list.setSearch} />
           <Select
             allowClear
             placeholder="Type"
@@ -113,35 +135,50 @@ export default function CoursesAdminPage() {
               ]}
             />
           ) : null}
-        </Toolbar>
-        <Table<CourseRow>
+        </ListToolbar>
+        <DataTable<CourseRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
-          scroll={{ x: 1100 }}
-          pagination={{ ...list.pagination, className: "!px-5" }}
+          scroll={{ x: 1150 }}
+          pager={list.pagination}
+          onRow={(r) => ({ onClick: () => router.push(`/courses/${r.id}`), className: "cursor-pointer" })}
           rowSelection={{ selectedRowKeys: selected, onChange: setSelected }}
           locale={{ emptyText: <EmptyState title="No courses match" /> }}
           columns={[
             {
               title: "Course",
-              key: "title",
+              dataIndex: "title",
+              width: 320,
               render: (_, r) => (
-                <Link href={`/courses/${r.id}`} className="flex items-center gap-3">
-                  <div className="size-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-orange-100 to-amber-50">
-                    {r.thumbnailUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.thumbnailUrl} alt="" className="size-full object-cover" />
-                    ) : null}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-slate-800">{r.marketingTitle || r.title}</div>
-                    <div className="truncate text-xs text-slate-500">/{r.slug}</div>
-                  </div>
-                </Link>
+                <TwoLine
+                  title={r.marketingTitle || r.title}
+                  sub={<span className="font-mono text-[11.5px] text-orange-600">/{r.slug}</span>}
+                  href={`/courses/${r.id}`}
+                  leading={
+                    <div className="size-11 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-gradient-to-br from-orange-100 to-amber-50">
+                      {r.thumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={r.thumbnailUrl} alt="" className="size-full object-cover" />
+                      ) : null}
+                    </div>
+                  }
+                />
               ),
             },
             { title: "Type", key: "kind", width: 190, render: (_, r) => <CourseKind c={r} /> },
+            {
+              title: "Price",
+              dataIndex: "pricePaise",
+              width: 110,
+              align: "right",
+              render: (v: number, r) => (
+                <div className="leading-tight">
+                  <div className="font-semibold tabular-nums">{inr(v / 100)}</div>
+                  {r.compareAtPricePaise ? <div className="text-xs text-slate-400 line-through">{inr(r.compareAtPricePaise / 100)}</div> : null}
+                </div>
+              ),
+            },
             {
               title: "Status",
               key: "status",
@@ -149,12 +186,16 @@ export default function CoursesAdminPage() {
               render: (_, r) =>
                 r.status === "draft" ? (
                   <Tooltip title="Hidden from the website and app">
-                    <Tag>Draft</Tag>
+                    <span>
+                      <Badge tone="slate">Draft</Badge>
+                    </span>
                   </Tooltip>
                 ) : r.isActive ? (
-                  <Tag color="green">Live</Tag>
+                  <Badge tone="green" dot>
+                    Live
+                  </Badge>
                 ) : (
-                  <Tag color="red">Inactive</Tag>
+                  <Badge tone="red">Inactive</Badge>
                 ),
             },
             { title: "Faculty", dataIndex: "faculty", width: 90, align: "right" },
@@ -168,6 +209,37 @@ export default function CoursesAdminPage() {
               render: (v: number) => (v ? v : <span className="font-medium text-amber-600">None planned</span>),
             },
             { title: "Edited", dataIndex: "updatedAt", width: 120, render: (v: string) => <When at={v} withTime={false} /> },
+            actionColumn<CourseRow>((r) => (
+              <RowActions
+                actions={[
+                  { key: "open", label: "Open workspace", icon: <EyeOutlined />, href: `/courses/${r.id}` },
+                  {
+                    key: "publish",
+                    label: "Publish",
+                    icon: <CheckCircleOutlined />,
+                    divider: true,
+                    hidden: r.status === "published" && r.isActive,
+                    onClick: () => bulk.mutate({ courseIds: [r.id], action: "publish" }),
+                  },
+                  {
+                    key: "draft",
+                    label: "Hide (mark draft)",
+                    icon: <EyeInvisibleOutlined />,
+                    hidden: r.status === "draft",
+                    onClick: () => bulk.mutate({ courseIds: [r.id], action: "draft" }),
+                  },
+                  {
+                    key: "deactivate",
+                    label: "Deactivate",
+                    icon: <StopOutlined />,
+                    danger: true,
+                    hidden: !r.isActive,
+                    confirm: { title: `Deactivate “${r.title}”?`, content: "Families stop seeing it. Enrolled children keep their classes.", okText: "Deactivate" },
+                    onClick: () => bulk.mutateAsync({ courseIds: [r.id], action: "deactivate" }),
+                  },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

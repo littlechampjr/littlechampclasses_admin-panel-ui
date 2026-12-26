@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Avatar, Button, Form, Input, Modal, Pagination, Popconfirm, Segmented, Select, Skeleton, Table, Tabs, Tag, Timeline, Tooltip } from "antd";
+import { Avatar, Button, Form, Input, Modal, Pagination, Popconfirm, Select, Skeleton, Tabs, Timeline, Tooltip } from "antd";
 import {
   BookOutlined,
   CalendarOutlined,
@@ -31,6 +31,7 @@ import {
   Panel,
   PayStatusTag,
   PhaseTag,
+  PhoneLink,
   StatCard,
   When,
   formatPhone,
@@ -40,6 +41,7 @@ import {
   useServerList,
 } from "@/components/admin/shared";
 import { GRADES } from "@/lib/grades";
+import { Badge, DataTable, IdCode, InfoGrid, TwoLine } from "@/components/admin/erp";
 import type { StudentClass, StudentDetail, StudentTest, TimelineEvent } from "@/lib/api/manageApi";
 
 const SOURCE: Record<string, string> = { admin: "Added by admin", book_demo: "Demo booking", program: "Purchase" };
@@ -83,6 +85,7 @@ export default function StudentPage() {
     <div>
       <PageHeader
         title={s.name || "Profile not filled"}
+        hint={`Student 360 · ${s.grade ? `Class ${s.grade}` : "Class not set"} · ${formatPhone(s.phone)}`}
         crumbs={[{ label: "Students", href: "/students" }, { label: s.name || formatPhone(s.phone) }]}
       >
         <a href={`tel:${s.phone}`}>
@@ -113,69 +116,62 @@ export default function StudentPage() {
         </Popconfirm>
       </PageHeader>
 
-      <div className="mb-5 overflow-hidden rounded-3xl bg-[#0b1020] bg-[radial-gradient(90%_120%_at_100%_0%,rgba(249,115,22,0.28),transparent_55%)] p-6 text-white">
-        <div className="flex flex-wrap items-center gap-5">
-          <Avatar size={72} className="!bg-orange-500 !text-3xl !font-extrabold">
-            {(s.name || "?").slice(0, 1).toUpperCase()}
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <div className="text-2xl font-extrabold tracking-tight">{s.name || "Profile not filled"}</div>
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-300">
-              <span>{s.grade ? `Class ${s.grade}` : "Class not set"}</span>
-              <a href={`tel:${s.phone}`} className="text-white hover:text-orange-300">
-                <PhoneOutlined /> {formatPhone(s.phone)}
-              </a>
-              <span>Goal: {s.learningGoal || "–"}</span>
-              <span>
-                Joined <When at={s.joinedAt} withTime={false} />
-              </span>
-              <span>
-                Last active <Ago at={s.lastActiveAt} />
-              </span>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {active.length ? (
-                active.map((e) => (
-                  <span key={e.id} className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
-                    {e.label}
-                  </span>
-                ))
-              ) : (
-                <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-200">Not in any program</span>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="rounded-2xl bg-white/10 px-4 py-3">
-              <div className="text-2xl font-extrabold">
-                <FireOutlined className="text-orange-400" /> {s.streak.current}
+      <InfoGrid
+        aside={
+          <div className="flex items-center gap-4 lg:w-56 lg:flex-col lg:items-start">
+            <Avatar size={64} className="!bg-orange-500 !text-2xl !font-bold">
+              {(s.name || "?").slice(0, 1).toUpperCase()}
+            </Avatar>
+            <div>
+              <div className="text-lg font-semibold text-slate-900">{s.name || "Profile not filled"}</div>
+              <div className="mt-0.5 font-mono text-xs text-orange-600">{s.id.slice(-8).toUpperCase()}</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {active.length ? <Badge tone="green">In a program</Badge> : <Badge tone="amber">Not in any program</Badge>}
+                {s.profileComplete ? null : <Badge tone="slate">Profile incomplete</Badge>}
               </div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-300">Day streak</div>
-            </div>
-            <div className="rounded-2xl bg-white/10 px-4 py-3">
-              <div className="text-2xl font-extrabold">{s.streak.best}</div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-300">Best streak</div>
             </div>
           </div>
-        </div>
-        {s.nextClass ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-sm">
-            <CalendarOutlined className="text-orange-400" />
-            <span className="text-slate-300">Next class</span>
-            <span className="font-semibold">
-              {s.nextClass.subject} · {s.nextClass.title}
-            </span>
-            <span className="text-slate-300">
-              {dayjs(s.nextClass.startsAt).format("ddd D MMM, h:mm A")} · {s.nextClass.teacherName || "Teacher not assigned"}
-            </span>
-            <Link href={`/live/${s.nextClass.id}`} className="ml-auto text-orange-300 hover:text-orange-200">
-              Open class →
-            </Link>
-          </div>
-        ) : null}
-      </div>
+        }
+        items={[
+          { label: "Parent's mobile", value: <PhoneLink phone={s.phone} /> },
+          { label: "Class", value: s.grade ? `Class ${s.grade}` : "Not set" },
+          { label: "Learning goal", value: s.learningGoal || "–" },
+          { label: "Day streak", value: <span><FireOutlined className="text-orange-500" /> {s.streak.current} <span className="text-sm font-normal text-slate-400">· best {s.streak.best}</span></span> },
+          { label: "Joined", value: <When at={s.joinedAt} withTime={false} /> },
+          { label: "Last active", value: <Ago at={s.lastActiveAt} /> },
+          {
+            label: "Programs",
+            span: 2,
+            value: active.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {active.map((e) => (
+                  <Badge key={e.id} tone="orange">
+                    {e.label}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <span className="text-slate-400">None — use “Give program access”</span>
+            ),
+          },
+          {
+            label: "Next class",
+            span: 4,
+            value: s.nextClass ? (
+              <Link href={`/live/${s.nextClass.id}`} className="!text-slate-900 hover:!text-orange-600">
+                <CalendarOutlined className="text-orange-500" /> {s.nextClass.subject} · {s.nextClass.title}
+                <span className="ml-2 text-sm font-normal text-slate-500">
+                  {dayjs(s.nextClass.startsAt).format("ddd D MMM, h:mm A")} · {s.nextClass.teacherName || "Teacher not assigned"}
+                </span>
+              </Link>
+            ) : (
+              <span className="text-slate-400">No upcoming class</span>
+            ),
+          },
+        ]}
+      />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-5 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Classes attended" value={stats.classesAttended} icon={<CheckCircleOutlined />} tone="blue" />
         <StatCard label="Minutes in class" value={stats.minutes.toLocaleString("en-IN")} icon={<ClockCircleOutlined />} tone="violet" />
         <StatCard
@@ -219,9 +215,8 @@ function Overview({ s }: { s: StudentDetail }) {
   return (
     <div className="grid gap-5 xl:grid-cols-3">
       <Panel className="xl:col-span-2" title="Programs" bodyClassName="p-0">
-        <Table
+        <DataTable
           rowKey="id"
-          pagination={false}
           dataSource={s.enrollments}
           locale={{ emptyText: <EmptyState title="Not in any program" hint="Use “Give program access” above." /> }}
           columns={[
@@ -238,7 +233,7 @@ function Overview({ s }: { s: StudentDetail }) {
                     <span className="font-semibold">{e.course}</span>
                   )}
                   <div className="text-xs text-slate-500">
-                    Batch {e.batchCode || "–"}
+                    Batch <IdCode>{e.batchCode || "–"}</IdCode>
                     {e.batchStartsAt ? ` · ${dayjs(e.batchStartsAt).format("D MMM")} – ${dayjs(e.batchEndsAt).format("D MMM YYYY")}` : ""}
                   </div>
                 </div>
@@ -250,7 +245,7 @@ function Overview({ s }: { s: StudentDetail }) {
               title: "Access",
               dataIndex: "status",
               width: 100,
-              render: (v: string) => (v === "active" ? <Tag color="green">Active</Tag> : <Tag>Stopped</Tag>),
+              render: (v: string) => (v === "active" ? <Badge tone="green">Active</Badge> : <Badge>Stopped</Badge>),
             },
             {
               title: "",
@@ -304,8 +299,8 @@ function Overview({ s }: { s: StudentDetail }) {
             {s.doubts.map((d) => (
               <li key={d.id} className="rounded-xl bg-slate-50 p-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <Tag>{d.subject}</Tag>
-                  {d.answered ? <Tag color="green">Answered</Tag> : <Tag color="gold">Waiting</Tag>}
+                  <Badge tone="blue">{d.subject}</Badge>
+                  {d.answered ? <Badge tone="green">Answered</Badge> : <Badge tone="amber">Waiting</Badge>}
                 </div>
                 <div className="mt-1 line-clamp-2 text-slate-700">{d.text}</div>
                 <div className="mt-1 text-xs text-slate-500">
@@ -361,22 +356,28 @@ function Classes({ id }: { id: string }) {
     <Panel
       title="Classes in this child's batches"
       extra={
-        <Segmented
-          value={list.filters.when}
-          onChange={(v) => list.setFilter("when", v as "upcoming" | "past")}
-          options={[
-            { value: "upcoming", label: "Upcoming" },
-            { value: "past", label: "Past" },
-          ]}
-        />
+        <div className="flex gap-1.5">
+          {(["upcoming", "past"] as const).map((w) => (
+            <button
+              key={w}
+              type="button"
+              onClick={() => list.setFilter("when", w)}
+              className={`h-8 rounded-full border px-3.5 text-[13px] font-medium transition ${
+                list.filters.when === w ? "border-orange-500 bg-orange-50 text-orange-600" : "border-slate-200 text-slate-600 hover:border-orange-300"
+              }`}
+            >
+              {w === "upcoming" ? "Upcoming" : "Past"}
+            </button>
+          ))}
+        </div>
       }
       bodyClassName="p-0"
     >
-      <Table<StudentClass>
+      <DataTable<StudentClass>
         rowKey="id"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 900 }}
         locale={{
           emptyText: (
@@ -391,16 +392,9 @@ function Classes({ id }: { id: string }) {
           {
             title: "Class",
             key: "c",
-            render: (_, c) => (
-              <Link href={`/live/${c.id}`}>
-                <div className="font-medium">
-                  {c.subject} · {c.title}
-                </div>
-                <div className="text-xs text-slate-500">{c.batch}</div>
-              </Link>
-            ),
+            render: (_, c) => <TwoLine title={`${c.subject} · ${c.title}`} sub={c.batch} href={`/live/${c.id}`} />,
           },
-          { title: "Teacher", dataIndex: "teacherName", render: (v: string) => v || <span className="text-amber-600">Not assigned</span> },
+          { title: "Teacher", dataIndex: "teacherName", render: (v: string) => v || <Badge tone="amber">Not assigned</Badge> },
           { title: "Status", dataIndex: "phase", width: 150, render: (v: StudentClass["phase"]) => <PhaseTag phase={v} /> },
           {
             title: "Came?",
@@ -410,18 +404,20 @@ function Classes({ id }: { id: string }) {
               c.phase === "upcoming" || c.phase === "lobby" ? (
                 <span className="text-slate-400">–</span>
               ) : c.attended ? (
-                <Tag color="green">
+                <Badge tone="green">
                   Yes · {c.minutes} min{c.rating ? ` · ${"★".repeat(c.rating)}` : ""}
-                </Tag>
+                </Badge>
               ) : c.held ? (
-                <Tag color="red">Missed</Tag>
+                <Badge tone="red">Missed</Badge>
               ) : (
                 <Tooltip title="The class was not started in the studio">
-                  <Tag>Not held</Tag>
+                  <span>
+                    <Badge>Not held</Badge>
+                  </span>
                 </Tooltip>
               ),
           },
-          { title: "Recording", dataIndex: "hasRecording", width: 110, render: (v: boolean) => (v ? <Tag color="blue">Added</Tag> : "–") },
+          { title: "Recording", dataIndex: "hasRecording", width: 110, render: (v: boolean) => (v ? <Badge tone="blue">Added</Badge> : "–") },
         ]}
       />
     </Panel>
@@ -433,32 +429,24 @@ function Tests({ id }: { id: string }) {
   const list = useServerList<StudentTest>(["admin", "students", id, "tests"], (p) => api.studentTests(id, p));
   return (
     <Panel title="Tests, homework quizzes and Daily Challenges" bodyClassName="p-0">
-      <Table<StudentTest>
+      <DataTable<StudentTest>
         rowKey="id"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         locale={{ emptyText: <EmptyState title="No tests taken yet" /> }}
         columns={[
           { title: "Started", dataIndex: "startedAt", width: 160, render: (v: string) => <When at={v} /> },
           {
             title: "Test",
             key: "t",
-            render: (_, t) => (
-              <div>
-                <div className="font-medium">{t.title}</div>
-                <div className="text-xs text-slate-500">
-                  {t.kind === "daily" ? "Daily Challenge" : "Test"}
-                  {t.subject ? ` · ${t.subject}` : ""}
-                </div>
-              </div>
-            ),
+            render: (_, t) => <TwoLine title={t.title} sub={`${t.kind === "daily" ? "Daily Challenge" : "Test"}${t.subject ? ` · ${t.subject}` : ""}`} />,
           },
           {
             title: "Score",
             key: "s",
             width: 120,
-            render: (_, t) => (t.score === null ? <Tag color="gold">In progress</Tag> : <b>{`${t.score}/${t.maxScore}`}</b>),
+            render: (_, t) => (t.score === null ? <Badge tone="amber">In progress</Badge> : <b>{`${t.score}/${t.maxScore}`}</b>),
           },
           { title: "Accuracy", dataIndex: "accuracyPct", width: 110, render: (v: number | null) => (v === null ? "–" : `${v}%`) },
           {
@@ -476,7 +464,7 @@ function Tests({ id }: { id: string }) {
 function Payments({ s }: { s: StudentDetail }) {
   return (
     <Panel title="Every payment attempt" bodyClassName="p-0">
-      <Table
+      <DataTable
         rowKey={(p) => `${p.kind}:${p.id}`}
         pagination={{ pageSize: 10, hideOnSinglePage: true, className: "!px-5" }}
         dataSource={s.payments}
@@ -484,16 +472,11 @@ function Payments({ s }: { s: StudentDetail }) {
         locale={{ emptyText: <EmptyState title="No payments" /> }}
         columns={[
           { title: "Date", dataIndex: "at", width: 170, render: (v: string) => <When at={v} /> },
-          { title: "For", dataIndex: "kind", width: 100, render: (v: string) => (v === "demo" ? <Tag color="orange">Demo</Tag> : <Tag color="green">Program</Tag>) },
+          { title: "For", dataIndex: "kind", width: 100, render: (v: string) => (v === "demo" ? <Badge tone="orange">Demo</Badge> : <Badge tone="green">Program</Badge>) },
           {
             title: "Course",
             key: "c",
-            render: (_, p) => (
-              <div>
-                <div className="font-medium">{p.course}</div>
-                <div className="text-xs text-slate-500">Batch {p.batchCode || "–"}</div>
-              </div>
-            ),
+            render: (_, p) => <TwoLine title={p.course} sub={<>Batch <IdCode>{p.batchCode || "–"}</IdCode></>} />,
           },
           {
             title: "Amount",
@@ -511,7 +494,7 @@ function Payments({ s }: { s: StudentDetail }) {
             title: "Razorpay",
             key: "r",
             render: (_, p) => (
-              <div className="font-mono text-xs text-slate-600">
+              <div className="font-mono text-xs text-orange-600">
                 {p.paymentId || "–"}
                 {p.orderId ? <div className="text-slate-400">{p.orderId}</div> : null}
               </div>

@@ -2,8 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Avatar, Button, Input, Pagination, Popconfirm, Segmented, Skeleton, Space, Tag, Typography } from "antd";
-import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, Toolbar, When, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import { Avatar, Button, Input, Popconfirm, Skeleton, Space, Typography } from "antd";
+import dayjs from "dayjs";
+import { BatchSelect, EmptyState, LoadError, PageHeader, Panel, When, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import { Badge, ExportButtons, IdCode, ListToolbar, SearchBox, StatusTabs, TableFooter, useTabCounts } from "@/components/admin/erp";
+
+const STATES = ["0", "1"] as const;
 import type { DoubtRow } from "@/lib/api/manageApi";
 
 type Filters = { answered: "0" | "1"; batchId?: string };
@@ -15,6 +19,7 @@ export default function DoubtsPage() {
     refetchInterval: 30_000,
   });
   const waiting = list.filters.answered === "0";
+  const counts = useTabCounts(["admin", "doubts"], STATES, (answered) => api.doubts({ page: 1, limit: 1, answered }));
   return (
     <div>
       <PageHeader
@@ -23,32 +28,49 @@ export default function DoubtsPage() {
         hint="Questions children ask from the app outside class. Teachers can also answer them in the studio."
       />
       <LoadError error={list.query.error} />
+      <StatusTabs<"0" | "1">
+        value={list.filters.answered}
+        onChange={(v) => list.setFilter("answered", v)}
+        tabs={[
+          { value: "0", label: "Waiting", count: counts["0"] },
+          { value: "1", label: "Answered", count: counts["1"] },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Segmented
-            value={list.filters.answered}
-            onChange={(v) => list.setFilter("answered", v as "0" | "1")}
-            options={[
-              { value: "0", label: "Waiting" },
-              { value: "1", label: "Answered" },
-            ]}
-          />
-          <Input.Search allowClear placeholder="Question, subject or child" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="doubts"
+              title={waiting ? "Doubts waiting" : "Doubts answered"}
+              columns={[
+                { title: "Asked", value: (d) => dayjs(d.askedAt).format("D MMM YYYY, h:mm A") },
+                { title: "Child", value: (d) => d.student },
+                { title: "Class", value: (d) => d.grade },
+                { title: "Subject", value: (d) => d.subject },
+                { title: "Batch", value: (d) => d.batch },
+                { title: "Question", value: (d) => d.text },
+                { title: "Answer", value: (d) => d.answer },
+                { title: "Answered by", value: (d) => d.answeredBy },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search question, subject or child…" value={list.search} onChange={list.setSearch} />
           <BatchSelect allowClear placeholder="All batches" className="!w-56" value={list.filters.batchId} onChange={(v) => list.setFilter("batchId", v as string | undefined)} />
-          <span className="ml-auto text-xs text-slate-500">{list.total.toLocaleString("en-IN")} {waiting ? "waiting" : "answered"}</span>
-        </Toolbar>
+        </ListToolbar>
         <div className="divide-y divide-slate-100">
           {list.loading ? <Skeleton active className="p-5" /> : null}
-          {!list.loading && !list.items.length ? <EmptyState title={waiting ? "No questions are waiting" : "Nothing answered yet"} /> : null}
+          {!list.loading && !list.items.length ? (
+            <div className="py-10">
+              <EmptyState title={waiting ? "No questions are waiting" : "Nothing answered yet"} />
+            </div>
+          ) : null}
           {list.items.map((d) => (
             <Doubt key={d.id} d={d} />
           ))}
         </div>
-        {list.total > list.pagination.pageSize! ? (
-          <div className="flex justify-end border-t border-slate-100 px-5 py-3">
-            <Pagination {...list.pagination} />
-          </div>
-        ) : null}
+        <TableFooter pager={list.pagination} />
       </Panel>
     </div>
   );
@@ -72,8 +94,9 @@ function Doubt({ d }: { d: DoubtRow }) {
           <strong>{d.student}</strong>
         )}
         {d.grade ? <span className="text-slate-500">Class {d.grade}</span> : null}
-        <Tag color="orange">{d.subject}</Tag>
-        {d.batch ? <Tag>{d.batch}</Tag> : null}
+        <Badge tone="orange">{d.subject}</Badge>
+        {d.batch ? <IdCode>{d.batch}</IdCode> : null}
+        {d.answer ? <Badge tone="green">Answered</Badge> : <Badge tone="amber">Waiting</Badge>}
         <span className="text-xs text-slate-500">
           <When at={d.askedAt} />
         </span>

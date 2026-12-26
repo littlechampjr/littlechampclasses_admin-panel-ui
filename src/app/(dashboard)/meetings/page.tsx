@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Table, Tag } from "antd";
-import { PlusOutlined } from "@ant-design/icons";
+import { Button, DatePicker, Form, Input, InputNumber, Modal, Select } from "antd";
+import { DeleteOutlined, LinkOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
-import { BatchSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, Toolbar, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import { BatchSelect, EmptyState, FIVE_PM, LoadError, PageHeader, Panel, useAction, useManageApi, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, IdCode, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts } from "@/components/admin/erp";
+
+const WHEN = ["upcoming", "past", "all"] as const;
+type When = (typeof WHEN)[number];
 import type { MeetingRow } from "@/lib/api/manageApi";
 
 type Values = {
@@ -27,6 +31,7 @@ export default function MeetingsPage() {
     (p) => api.meetings(p),
     { initialFilters: { when: "upcoming" }, refetchInterval: 60_000 },
   );
+  const counts = useTabCounts(["admin", "meetings"], WHEN, (when) => api.meetings({ page: 1, limit: 1, when }));
   return (
     <div>
       <PageHeader title="Parent meetings" crumbs={[{ label: "Support" }, { label: "Parent meetings" }]} hint="Open time slots here. Parents book one in the app and get the meeting link.">
@@ -35,17 +40,34 @@ export default function MeetingsPage() {
         </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<When>
+        value={list.filters.when}
+        onChange={(v) => list.setFilter("when", v)}
+        tabs={[
+          { value: "upcoming", label: "Upcoming", count: counts.upcoming },
+          { value: "past", label: "Past", count: counts.past },
+          { value: "all", label: "All", count: counts.all },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-      <Toolbar>
-        <Segmented
-          value={list.filters.when}
-          onChange={(v) => list.setFilter("when", v as "upcoming" | "past" | "all")}
-          options={[
-            { value: "upcoming", label: "Upcoming" },
-            { value: "past", label: "Past" },
-            { value: "all", label: "All" },
-          ]}
-        />
+      <ListToolbar
+        right={
+          <ExportButtons
+            rows={list.items}
+            fileName="parent-meetings"
+            title="Parent meetings"
+            columns={[
+              { title: "When", value: (m) => dayjs(m.startsAt).format("D MMM YYYY, h:mm A") },
+              { title: "Minutes", value: (m) => m.durationMinutes },
+              { title: "Batch", value: (m) => m.batch },
+              { title: "Teacher", value: (m) => m.teacherName },
+              { title: "Booked by", value: (m) => m.bookedBy ?? "Free" },
+              { title: "Link", value: (m) => m.meetUrl },
+            ]}
+          />
+        }
+      >
+        <SearchBox placeholder="Search teacher…" value={list.search} onChange={list.setSearch} />
         <Select
           allowClear
           placeholder="Booked or free"
@@ -58,52 +80,48 @@ export default function MeetingsPage() {
           ]}
         />
         <BatchSelect allowClear placeholder="All batches" className="!w-56" value={list.filters.batchId} onChange={(v) => list.setFilter("batchId", v as string | undefined)} />
-        <Input.Search allowClear placeholder="Teacher" className="!w-48" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-      </Toolbar>
-      <Table<MeetingRow>
+      </ListToolbar>
+      <DataTable<MeetingRow>
         rowKey="id"
         loading={list.loading}
         dataSource={list.items}
-        pagination={{ ...list.pagination, className: "!px-5" }}
-        scroll={{ x: 800 }}
+        pager={list.pagination}
+        scroll={{ x: 860 }}
         locale={{ emptyText: <EmptyState title="No meeting slots" hint="Add a few slots so parents can book a talk with the teacher." /> }}
         columns={[
           {
             title: "When",
             dataIndex: "startsAt",
-            render: (v: string, m) => `${dayjs(v).format("ddd D MMM, h:mm A")} · ${m.durationMinutes} min`,
+            render: (v: string, m) => <TwoLine title={dayjs(v).format("ddd D MMM, h:mm A")} sub={`${m.durationMinutes} min`} />,
           },
-          { title: "Batch", dataIndex: "batch" },
+          { title: "Batch", dataIndex: "batch", render: (v: string) => <IdCode>{v}</IdCode> },
           { title: "Teacher", dataIndex: "teacherName" },
           {
             title: "Booked by",
             dataIndex: "bookedBy",
             render: (v: string | null, m) =>
-              v ? (m.studentId ? <Link href={`/students/${m.studentId}`}>{v}</Link> : v) : <Tag color="green">Free</Tag>,
+              v ? (m.studentId ? <Link href={`/students/${m.studentId}`}>{v}</Link> : v) : <Badge tone="green">Free</Badge>,
           },
-          {
-            title: "Link",
-            dataIndex: "meetUrl",
-            render: (v: string) => (
-              <a href={v} target="_blank" rel="noreferrer">
-                Open
-              </a>
-            ),
-          },
-          {
-            title: "",
-            render: (_, m) => (
-              <Popconfirm
-                title="Delete this slot?"
-                description={m.bookedBy ? "A parent has booked it. Tell them before you delete it." : undefined}
-                onConfirm={() => action.mutate({ run: () => api.supportDelete("meetings", m.id), done: "Slot deleted" })}
-              >
-                <Button type="link" danger>
-                  Delete
-                </Button>
-              </Popconfirm>
-            ),
-          },
+          actionColumn<MeetingRow>((m) => (
+            <RowActions
+              actions={[
+                { key: "open", label: "Open meeting link", icon: <LinkOutlined />, onClick: () => window.open(m.meetUrl, "_blank", "noopener") },
+                {
+                  key: "delete",
+                  label: "Delete slot",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  confirm: {
+                    title: "Delete this slot?",
+                    content: m.bookedBy ? "A parent has booked it. Tell them before you delete it." : undefined,
+                    okText: "Delete",
+                  },
+                  onClick: () => action.mutateAsync({ run: () => api.supportDelete("meetings", m.id), done: "Slot deleted" }),
+                },
+              ]}
+            />
+          )),
         ]}
       />
       </Panel>

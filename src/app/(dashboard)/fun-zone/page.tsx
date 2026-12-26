@@ -2,37 +2,25 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Alert,
-  Button,
-  Input,
-  Modal,
-  Popconfirm,
-  Segmented,
-  Space,
-  Switch,
-  Table,
-  Tabs,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
-import { PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
+import { Alert, Button, Modal, Switch, Tabs, Tooltip, Typography } from "antd";
+import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { FunVideoForm } from "@/components/admin/FunVideoForm";
 import { EmptyState, LoadError, PageHeader, Panel, useAction, useLearnApi, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts, type BadgeTone } from "@/components/admin/erp";
 import type { FunVideo, FunVideoKind } from "@/lib/api/learnApi";
 import { KIND_INFO, formatDuration } from "@/lib/funZone";
 import { GRADES, classesLabel } from "@/lib/grades";
 
 type Status = "hidden" | "scheduled" | "today" | "live";
-const STATUS: Record<Status, { label: string; color?: string }> = {
-  hidden: { label: "Hidden" },
-  scheduled: { label: "Scheduled", color: "blue" },
-  today: { label: "Today's wonder", color: "orange" },
-  live: { label: "Live", color: "green" },
+const STATUS: Record<Status, { label: string; tone: BadgeTone }> = {
+  hidden: { label: "Hidden", tone: "slate" },
+  scheduled: { label: "Scheduled", tone: "blue" },
+  today: { label: "Today's wonder", tone: "orange" },
+  live: { label: "Live", tone: "green" },
 };
 type Filter = "all" | "live" | "scheduled" | "hidden";
+const FILTERS = ["all", "live", "scheduled", "hidden"] as const;
 
 /** For each class, the newest live wonder is the one kids see as today's Wonder of the Day. */
 function todaysWonders(videos: FunVideo[], now: Dayjs) {
@@ -161,6 +149,7 @@ function VideoList({
   const tomorrowLinedUp = (scheduled.data?.items ?? []).some((v) => dayjs(v.publishAt).isSame(tomorrow, "day"));
   const scheduledCount = scheduled.data?.total ?? 0;
   const filter: Filter = list.filters.state ?? "all";
+  const counts = useTabCounts(["admin", "fun-videos", kind], FILTERS, (t) => api.funVideos({ page: 1, limit: 1, kind, state: t === "all" ? undefined : t }));
 
   return (
     <div className="space-y-3">
@@ -180,32 +169,43 @@ function VideoList({
           }
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Input.Search
-          allowClear
-          placeholder="Search title or subject"
-          value={list.search}
-          onChange={(e) => list.setSearch(e.target.value)}
-          className="max-w-xs"
-        />
-        <Segmented<Filter>
-          value={filter}
-          onChange={(v) => list.setFilter("state", v === "all" ? undefined : v)}
-          options={[
-            { value: "all", label: "All" },
-            { value: "live", label: "Live" },
-            { value: "scheduled", label: `Scheduled${scheduledCount ? ` (${scheduledCount})` : ""}` },
-            { value: "hidden", label: "Hidden" },
-          ]}
-        />
-      </div>
       <LoadError error={list.query.error} />
+      <StatusTabs<Filter>
+        value={filter}
+        onChange={(v) => list.setFilter("state", v === "all" ? undefined : v)}
+        tabs={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "live", label: "Live", count: counts.live },
+          { value: "scheduled", label: "Scheduled", count: counts.scheduled ?? (scheduledCount || undefined) },
+          { value: "hidden", label: "Hidden", count: counts.hidden },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-      <Table<FunVideo>
+      <ListToolbar
+        right={
+          <ExportButtons
+            rows={rows}
+            fileName={`fun-zone-${kind}`}
+            title={`Fun Zone · ${KIND_INFO[kind].label}`}
+            columns={[
+              { title: "Title", value: (v) => v.title },
+              { title: "Subject", value: (v) => v.subject },
+              { title: "Classes", value: (v) => classesLabel(v.grades) },
+              { title: "Goes live", value: (v) => dayjs(v.publishAt).format("D MMM YYYY, h:mm A") },
+              { title: "Status", value: (v) => STATUS[statusOf(v)].label },
+              { title: "Views", value: (v) => v.views },
+              { title: "Video link", value: (v) => v.videoUrl },
+            ]}
+          />
+        }
+      >
+        <SearchBox placeholder="Search title or subject…" value={list.search} onChange={list.setSearch} />
+      </ListToolbar>
+      <DataTable<FunVideo>
         rowKey="id"
         loading={list.loading}
         dataSource={rows}
-        pagination={{ ...list.pagination, className: "!px-5" }}
+        pager={list.pagination}
         scroll={{ x: 1040 }}
         locale={{
           emptyText: (
@@ -222,21 +222,7 @@ function VideoList({
             render: (_, v) => (
               <div className="flex items-center gap-3">
                 <Thumb video={v} onClick={() => onPreview(v)} />
-                <div className="min-w-0">
-                  <a
-                    className="font-medium"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onEdit(v);
-                    }}
-                    href="#"
-                  >
-                    {v.title}
-                  </a>
-                  <div className="text-xs text-slate-500">
-                    {v.durationSec ? formatDuration(v.durationSec) : "Length not set"}
-                  </div>
-                </div>
+                <TwoLine title={v.title} sub={v.durationSec ? formatDuration(v.durationSec) : "Length not set"} />
               </div>
             ),
           },
@@ -251,9 +237,7 @@ function VideoList({
               return (
                 <div className="flex flex-col items-start gap-1">
                   <span>{dayjs(at).format("ddd D MMM, h:mm A")}</span>
-                  <Tag color={s.color} className="!m-0">
-                    {s.label}
-                  </Tag>
+                  <Badge tone={s.tone}>{s.label}</Badge>
                 </div>
               );
             },
@@ -287,28 +271,27 @@ function VideoList({
             align: "right",
             render: (n: number) => n.toLocaleString("en-IN"),
           },
-          {
-            title: "",
-            width: 150,
-            render: (_, v) => (
-              <Space size={0}>
-                <Button type="link" onClick={() => onEdit(v)}>
-                  Edit
-                </Button>
-                <Popconfirm
-                  title="Delete this video?"
-                  description="It disappears from the Fun Zone straight away. To pause it instead, switch it off."
-                  okText="Delete"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => action.mutate({ run: () => api.funVideoDelete(v.id), done: "Video deleted" })}
-                >
-                  <Button type="link" danger>
-                    Delete
-                  </Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
+          actionColumn<FunVideo>((v) => (
+            <RowActions
+              actions={[
+                { key: "play", label: "Play", icon: <PlayCircleOutlined />, onClick: () => onPreview(v) },
+                { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: () => onEdit(v) },
+                {
+                  key: "delete",
+                  label: "Delete",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  divider: true,
+                  confirm: {
+                    title: "Delete this video?",
+                    content: "It disappears from the Fun Zone straight away. To pause it instead, switch it off.",
+                    okText: "Delete",
+                  },
+                  onClick: () => action.mutateAsync({ run: () => api.funVideoDelete(v.id), done: "Video deleted" }),
+                },
+              ]}
+            />
+          )),
         ]}
       />
       </Panel>

@@ -1,16 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, DatePicker, Input, Modal, Popconfirm, Segmented, Select, Space, Table, Tag, Typography } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
+import { App, Button, Card, DatePicker, Modal, Popconfirm, Select, Space, Typography } from "antd";
+import { CheckOutlined, DeleteOutlined, EyeOutlined, UndoOutlined } from "@ant-design/icons";
 import type { TableRowSelection } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
 import { ApiError, downloadFile } from "@/lib/api/http";
 import { adminApi, type FeedbackRow } from "@/lib/api/adminApi";
 import { listQuery } from "@/lib/api/paging";
-import { EmptyState, LoadError, PageHeader, Panel, PhoneLink, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
+import { EmptyState, LoadError, PageHeader, Panel, PhoneLink, When, errorText, formatPhone, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn } from "@/components/admin/erp";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 type Filters = { status?: "new" | "reviewed"; rating?: number; from?: string; to?: string };
@@ -33,6 +33,7 @@ export default function FeedbackPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [viewId, setViewId] = useState<string | null>(null);
   const list = useServerList<FeedbackRow, Filters>(["admin", "feedback", "list"], (p) => adminApi.feedbackList(token!, p));
+  const stats = useQuery({ queryKey: ["admin", "feedback", "stats"], queryFn: () => adminApi.feedbackStats(token!), enabled: Boolean(token) });
 
   const detail = useQuery({
     queryKey: ["admin", "feedback", "detail", viewId],
@@ -95,23 +96,37 @@ export default function FeedbackPage() {
             Mark {selectedIds.length} as reviewed
           </Button>
         ) : null}
-        <Button icon={<DownloadOutlined />} onClick={exportXlsx}>
-          Export to Excel
-        </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<"all" | "new" | "reviewed">
+        value={list.filters.status ?? "all"}
+        onChange={(v) => list.setFilter("status", v === "all" ? undefined : v)}
+        tabs={[
+          { value: "all", label: "All", count: stats.data?.total },
+          { value: "new", label: "New", count: stats.data?.unread },
+          { value: "reviewed", label: "Reviewed", count: stats.data ? stats.data.total - stats.data.unread : undefined },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Input.Search placeholder="Name, mobile or email" allowClear className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-          <Segmented
-            value={list.filters.status ?? "all"}
-            onChange={(v) => list.setFilter("status", v === "all" ? undefined : (v as "new" | "reviewed"))}
-            options={[
-              { value: "all", label: "All" },
-              { value: "new", label: "New" },
-              { value: "reviewed", label: "Reviewed" },
-            ]}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="feedback"
+              title="Feedback"
+              serverExcel={exportXlsx}
+              columns={[
+                { title: "Name", value: (r) => r.name },
+                { title: "Mobile", value: (r) => (r.mobileNumber ? formatPhone(r.mobileNumber) : "") },
+                { title: "Email", value: (r) => r.email },
+                { title: "Rating", value: (r) => r.rating },
+                { title: "Sent", value: (r) => dayjs(r.createdAt).format("D MMM YYYY, h:mm A") },
+                { title: "Status", value: (r) => r.status },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search name, mobile or email…" value={list.search} onChange={list.setSearch} />
           <Select
             placeholder="Any rating"
             allowClear
@@ -128,32 +143,21 @@ export default function FeedbackPage() {
               list.setFilters({ from: v?.[0]?.startOf("day").toISOString(), to: v?.[1]?.endOf("day").toISOString() });
             }}
           />
-        </Toolbar>
-        <Table<FeedbackRow>
+        </ListToolbar>
+        <DataTable<FeedbackRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
           rowSelection={rowSelection}
           onRow={(row) => ({ onClick: () => setViewId(row.id), className: "cursor-pointer" })}
-          pagination={{ ...list.pagination, className: "!px-5" }}
-          scroll={{ x: 900 }}
+          pager={list.pagination}
+          scroll={{ x: 960 }}
           locale={{ emptyText: <EmptyState title="No feedback" /> }}
           columns={[
             {
               title: "From",
               dataIndex: "name",
-              render: (v: string, r) => (
-                <div>
-                  {r.userId ? (
-                    <Link href={`/students/${r.userId}`} onClick={(e) => e.stopPropagation()} className="font-medium">
-                      {v || "No name"}
-                    </Link>
-                  ) : (
-                    <span className="font-medium">{v || "Guest"}</span>
-                  )}
-                  {r.email ? <div className="text-xs text-slate-500">{r.email}</div> : null}
-                </div>
-              ),
+              render: (v: string, r) => <TwoLine title={v || (r.userId ? "No name" : "Guest")} sub={r.email || undefined} href={r.userId ? `/students/${r.userId}` : undefined} />,
             },
             { title: "Mobile", dataIndex: "mobileNumber", width: 170, render: (v: string) => (v ? <PhoneLink phone={v} /> : "–") },
             { title: "Rating", dataIndex: "rating", width: 130, render: (v: number) => <Stars value={v} /> },
@@ -162,8 +166,30 @@ export default function FeedbackPage() {
               title: "Status",
               dataIndex: "status",
               width: 110,
-              render: (v: "new" | "reviewed") => (v === "new" ? <Tag color="orange">New</Tag> : <Tag color="green">Reviewed</Tag>),
+              render: (v: "new" | "reviewed") => (v === "new" ? <Badge tone="orange">New</Badge> : <Badge tone="green">Reviewed</Badge>),
             },
+            actionColumn<FeedbackRow>((r) => (
+              <RowActions
+                actions={[
+                  { key: "view", label: "View", icon: <EyeOutlined />, onClick: () => setViewId(r.id) },
+                  {
+                    key: "status",
+                    label: r.status === "new" ? "Mark as reviewed" : "Mark as new",
+                    icon: r.status === "new" ? <CheckOutlined /> : <UndoOutlined />,
+                    onClick: () => patch.mutate({ id: r.id, status: r.status === "new" ? "reviewed" : "new" }),
+                  },
+                  {
+                    key: "delete",
+                    label: "Delete",
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    divider: true,
+                    confirm: { title: "Delete this feedback?", okText: "Delete" },
+                    onClick: () => del.mutateAsync(r.id),
+                  },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

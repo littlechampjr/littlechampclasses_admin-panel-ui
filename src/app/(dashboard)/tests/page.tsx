@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Segmented, Space, Table, Tag, Tooltip } from "antd";
-import { PlusOutlined, StarFilled } from "@ant-design/icons";
+import { App, Button, Tooltip } from "antd";
+import { DeleteOutlined, EditOutlined, PlusOutlined, StarFilled } from "@ant-design/icons";
 import { adminApi, type TestRow } from "@/lib/api/adminApi";
-import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, Toolbar, When, errorText, useServerList } from "@/components/admin/shared";
+import { CourseSelect, EmptyState, LoadError, PageHeader, Panel, When, errorText, useServerList } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, TwoLine, actionColumn, useTabCounts } from "@/components/admin/erp";
+
+const TABS = ["all", "on", "off"] as const;
+type Tab = (typeof TABS)[number];
+const activeOf = (t: Tab) => (t === "all" ? undefined : t === "on");
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
 function defaultTestPayload() {
@@ -45,11 +50,13 @@ function defaultTestPayload() {
 export default function TestsAdminPage() {
   const router = useRouter();
   const { token } = useAdminAuth();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const list = useServerList<TestRow, { kind: "test"; active?: boolean; courseId?: string }>(["admin", "tests"], (p) => adminApi.testsList(token!, p), {
     initialFilters: { kind: "test" },
   });
+  const counts = useTabCounts(["admin", "tests"], TABS, (t) => adminApi.testsList(token!, { page: 1, limit: 1, kind: "test", active: activeOf(t) }));
+  const tab: Tab = list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off";
 
   const create = useMutation({
     mutationFn: () => adminApi.testCreate(token!, defaultTestPayload()),
@@ -86,46 +93,69 @@ export default function TestsAdminPage() {
         </Button>
       </PageHeader>
       <LoadError error={list.query.error} />
+      <StatusTabs<Tab>
+        value={tab}
+        onChange={(t) => list.setFilter("active", activeOf(t))}
+        tabs={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "on", label: "Live", count: counts.on },
+          { value: "off", label: "Hidden", count: counts.off },
+        ]}
+      />
       <Panel bodyClassName="p-0">
-        <Toolbar>
-          <Input.Search allowClear placeholder="Title or web address" className="!w-64" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
-          <Segmented
-            value={list.filters.active === undefined ? "all" : list.filters.active ? "on" : "off"}
-            onChange={(v) => list.setFilter("active", v === "all" ? undefined : v === "on")}
-            options={[
-              { value: "all", label: "All" },
-              { value: "on", label: "Live" },
-              { value: "off", label: "Hidden" },
-            ]}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="tests"
+              title="Tests"
+              columns={[
+                { title: "Title", value: (r) => r.title },
+                { title: "Web address", value: (r) => r.slug },
+                { title: "Subject", value: (r) => r.subject },
+                { title: "Classes", value: (r) => (r.grades.length ? r.grades.join(", ") : "All") },
+                { title: "Questions", value: (r) => r.questionCount },
+                { title: "Minutes", value: (r) => r.durationMins },
+                { title: "Attempts", value: (r) => r.submissions },
+                { title: "Avg score %", value: (r) => (r.avgAccuracyPct == null ? "" : Math.round(r.avgAccuracyPct)) },
+                { title: "Live", value: (r) => r.isActive },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search title or web address…" value={list.search} onChange={list.setSearch} />
           <CourseSelect allowClear placeholder="All courses" className="!w-64" value={list.filters.courseId} onChange={(v) => list.setFilter("courseId", v as string | undefined)} />
-        </Toolbar>
-        <Table<TestRow>
+        </ListToolbar>
+        <DataTable<TestRow>
           rowKey="id"
           loading={list.loading}
           dataSource={list.items}
-          pagination={{ ...list.pagination, className: "!px-5" }}
-          scroll={{ x: 1000 }}
+          pager={list.pagination}
+          scroll={{ x: 1100 }}
+          onRow={(r) => ({ onClick: () => router.push(`/tests/${r.id}`), className: "cursor-pointer" })}
           locale={{ emptyText: <EmptyState title="No tests" /> }}
           columns={[
             {
               title: "Test",
               dataIndex: "title",
               render: (t: string, row) => (
-                <div>
-                  <Link href={`/tests/${row.id}`} className="font-medium">
-                    {t}
-                  </Link>
-                  {row.recommended ? (
-                    <Tooltip title="Recommended">
-                      <StarFilled className="!ml-1.5 text-amber-400" />
-                    </Tooltip>
-                  ) : null}
-                  <div className="text-xs text-slate-500">{row.slug}</div>
-                </div>
+                <TwoLine
+                  title={
+                    <>
+                      {t}
+                      {row.recommended ? (
+                        <Tooltip title="Recommended">
+                          <StarFilled className="!ml-1.5 text-amber-400" />
+                        </Tooltip>
+                      ) : null}
+                    </>
+                  }
+                  sub={<span className="font-mono text-[11.5px] text-orange-600">{row.slug}</span>}
+                  href={`/tests/${row.id}`}
+                />
               ),
             },
-            { title: "Subject", dataIndex: "subject", width: 120, render: (v: string) => (v ? <Tag>{v}</Tag> : "–") },
+            { title: "Subject", dataIndex: "subject", width: 120, render: (v: string) => (v ? <Badge tone="blue">{v}</Badge> : "–") },
             { title: "Classes", dataIndex: "grades", width: 110, render: (v: number[]) => (v.length ? v.join(", ") : "All") },
             { title: "Questions", dataIndex: "questionCount", width: 100, align: "right" },
             { title: "Minutes", dataIndex: "durationMins", width: 90, align: "right" },
@@ -137,36 +167,28 @@ export default function TestsAdminPage() {
               align: "right",
               render: (v: number | null) => (v == null ? "–" : `${Math.round(v)}%`),
             },
-            { title: "Status", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Tag color="green">Live</Tag> : <Tag>Hidden</Tag>) },
+            { title: "Status", dataIndex: "isActive", width: 90, render: (v: boolean) => (v ? <Badge tone="green" dot>Live</Badge> : <Badge>Hidden</Badge>) },
             { title: "Edited", dataIndex: "updatedAt", width: 130, render: (v: string) => <When at={v} withTime={false} /> },
-            {
-              title: "",
-              key: "a",
-              width: 130,
-              render: (_, row) => (
-                <Space size={0}>
-                  <Link href={`/tests/${row.id}`} className="px-2">
-                    Edit
-                  </Link>
-                  <Button
-                    type="link"
-                    size="small"
-                    danger
-                    onClick={() =>
-                      modal.confirm({
-                        title: `Delete "${row.title}"?`,
-                        content: row.submissions ? `${row.submissions} attempts will no longer show this test.` : undefined,
-                        okText: "Delete",
-                        okButtonProps: { danger: true },
-                        onOk: () => del.mutateAsync(row.id),
-                      })
-                    }
-                  >
-                    Delete
-                  </Button>
-                </Space>
-              ),
-            },
+            actionColumn<TestRow>((row) => (
+              <RowActions
+                actions={[
+                  { key: "edit", label: "Edit questions", icon: <EditOutlined />, href: `/tests/${row.id}` },
+                  {
+                    key: "delete",
+                    label: "Delete",
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    divider: true,
+                    confirm: {
+                      title: `Delete "${row.title}"?`,
+                      content: row.submissions ? `${row.submissions} attempts will no longer show this test.` : undefined,
+                      okText: "Delete",
+                    },
+                    onClick: () => del.mutateAsync(row.id),
+                  },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

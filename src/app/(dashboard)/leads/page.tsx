@@ -4,8 +4,8 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, DatePicker, Input, Segmented, Select, Table, Tag, Tooltip } from "antd";
-import { AlertOutlined, CalendarOutlined, DownloadOutlined, FireOutlined, PhoneOutlined, RiseOutlined } from "@ant-design/icons";
+import { App, Button, DatePicker, Select, Tooltip } from "antd";
+import { AlertOutlined, CalendarOutlined, DownloadOutlined, EyeOutlined, FireOutlined, FormOutlined, PhoneOutlined, RiseOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { LeadDrawer } from "@/components/admin/LeadDrawer";
 import {
@@ -20,13 +20,14 @@ import {
   PayStatusTag,
   PhoneLink,
   StatCard,
-  Toolbar,
   When,
   errorText,
+  formatPhone,
   inr,
   useManageApi,
   useServerList,
 } from "@/components/admin/shared";
+import { Badge, DataTable, ExportButtons, ListToolbar, RowActions, SearchBox, StatusTabs, actionColumn } from "@/components/admin/erp";
 import { adminApi } from "@/lib/api/adminApi";
 import { downloadFile } from "@/lib/api/http";
 import { listQuery } from "@/lib/api/paging";
@@ -47,9 +48,15 @@ type Filters = {
 export default function LeadsPage() {
   return (
     <Suspense>
-      <Leads />
+      <LeadsForUrl />
     </Suspense>
   );
+}
+
+/** The menu links here with ?source= or ?due=; a new link starts the list afresh with that filter. */
+function LeadsForUrl() {
+  const params = useSearchParams();
+  return <Leads key={`${params.get("source") ?? ""}|${params.get("due") ?? ""}`} />;
 }
 
 function Leads() {
@@ -58,6 +65,7 @@ function Leads() {
   const { message } = App.useApp();
   const params = useSearchParams();
   const initialDue = params.get("due");
+  const initialSource = params.get("source");
   const [open, setOpen] = useState<{ kind: LeadKind; id: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const summary = useQuery({ queryKey: ["admin", "leads", "summary"], queryFn: () => api.leadSummary(), refetchInterval: 60_000 });
@@ -69,6 +77,7 @@ function Leads() {
     initialFilters: {
       sort: initialDue ? "followup" : "newest",
       due: initialDue === "today" || initialDue === "overdue" ? initialDue : undefined,
+      source: initialSource === "book_demo" || initialSource === "interest" ? initialSource : undefined,
     },
     refetchInterval: 60_000,
   });
@@ -88,27 +97,25 @@ function Leads() {
     }
   }
 
-  const tabs: { value: string; label: string }[] = [
-    { value: "all", label: `All${s ? ` · ${s.total}` : ""}` },
-    ...(Object.keys(CALL_STATUS) as CallStatus[]).map((k) => ({
-      value: k,
-      label: `${CALL_STATUS[k].label}${counts ? ` · ${counts[k] ?? 0}` : ""}`,
-    })),
+  const tabs = [
+    { value: "all", label: "All", count: s?.total },
+    ...(Object.keys(CALL_STATUS) as CallStatus[]).map((k) => ({ value: k, label: CALL_STATUS[k].label, count: counts ? (counts[k] ?? 0) : undefined })),
   ];
+  const title = f.source === "book_demo" ? "Demo bookings" : f.source === "interest" ? "Call-me requests" : "Leads & bookings";
 
   return (
     <div>
       <PageHeader
-        title="Leads & bookings"
-        crumbs={[{ label: "Sales" }, { label: "Leads" }]}
-        hint="Every demo booking (paid or left half-way) and every “call me” request. Call the family, log what they said and set the next follow-up — the team sees the full history."
+        title={title}
+        crumbs={[{ label: "Sales & CRM" }, { label: title }]}
+        hint="Every demo booking (paid or left half-way) and every “call me” request. Call the family, log what they said and set the next follow-up."
       >
         <Button icon={<DownloadOutlined />} loading={exporting} onClick={exportXlsx}>
-          Export Excel
+          Export all to Excel
         </Button>
       </PageHeader>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <StatCard
           label="Calls due today"
           value={s?.dueToday ?? 0}
@@ -124,22 +131,34 @@ function Leads() {
       </div>
 
       <LoadError error={list.query.error} />
+      <StatusTabs value={f.callStatus ?? "all"} onChange={(v) => list.setFilter("callStatus", v === "all" ? undefined : (v as CallStatus))} tabs={tabs} />
       <Panel bodyClassName="p-0">
-        <div className="overflow-x-auto border-b border-slate-100 px-5 pt-4 pb-3">
-          <Segmented
-            value={f.callStatus ?? "all"}
-            onChange={(v) => list.setFilter("callStatus", v === "all" ? undefined : (v as CallStatus))}
-            options={tabs}
-          />
-        </div>
-        <Toolbar>
-          <Input.Search
-            allowClear
-            placeholder="Phone, child's name or payment id"
-            className="!w-72"
-            value={list.search}
-            onChange={(e) => list.setSearch(e.target.value)}
-          />
+        <ListToolbar
+          right={
+            <ExportButtons
+              rows={list.items}
+              fileName="leads"
+              title={title}
+              serverExcel={exportXlsx}
+              columns={[
+                { title: "Child", value: (r) => r.childName },
+                { title: "Mobile", value: (r) => formatPhone(r.phone) },
+                { title: "Class", value: (r) => r.grade },
+                { title: "Course", value: (r) => r.course },
+                { title: "Source", value: (r) => (r.kind === "book_demo" ? "Demo booking" : "Interest form") },
+                { title: "Batch", value: (r) => r.batchCode },
+                { title: "Payment", value: (r) => r.payStatus },
+                { title: "Amount (₹)", value: (r) => r.amountRupees },
+                { title: "Call status", value: (r) => CALL_STATUS[r.callStatus]?.label ?? r.callStatus },
+                { title: "Calls", value: (r) => r.attempts },
+                { title: "Next follow-up", value: (r) => (r.nextFollowUpAt ? dayjs(r.nextFollowUpAt).format("D MMM YYYY, h:mm A") : "") },
+                { title: "Last note", value: (r) => r.lastNote },
+                { title: "Created", value: (r) => dayjs(r.createdAt).format("D MMM YYYY, h:mm A") },
+              ]}
+            />
+          }
+        >
+          <SearchBox placeholder="Search phone, child's name or payment id…" value={list.search} onChange={list.setSearch} />
           <Select
             allowClear
             placeholder="Payment"
@@ -203,12 +222,12 @@ function Leads() {
               { value: "oldest", label: "Oldest first" },
             ]}
           />
-        </Toolbar>
-        <Table<LeadRow>
+        </ListToolbar>
+        <DataTable<LeadRow>
           rowKey={(r) => `${r.kind}:${r.id}`}
           loading={list.loading}
           dataSource={list.items}
-          pagination={{ ...list.pagination, className: "!px-5" }}
+          pager={list.pagination}
           scroll={{ x: 1250 }}
           rowClassName={(r) => (r.nextFollowUpAt && dayjs(r.nextFollowUpAt).isBefore(dayjs()) ? "lead-overdue" : "")}
           onRow={(r) => ({ onClick: () => setOpen({ kind: r.kind, id: r.id }), className: "cursor-pointer" })}
@@ -219,21 +238,21 @@ function Leads() {
               key: "family",
               width: 230,
               render: (_, r) => (
-                <div onClick={(e) => e.stopPropagation()}>
-                  <div className="font-semibold text-slate-800">
+                <div onClick={(e) => e.stopPropagation()} className="leading-snug">
+                  <div className="flex items-center gap-2 font-semibold text-slate-800">
                     {r.userId ? (
-                      <Link href={`/students/${r.userId}`}>{r.childName || "Profile not filled"}</Link>
+                      <Link href={`/students/${r.userId}`} className="!text-slate-800 hover:!text-orange-600">
+                        {r.childName || "Profile not filled"}
+                      </Link>
                     ) : (
                       <span className="text-slate-500">No account yet</span>
                     )}
-                    {r.isCustomer ? (
-                      <Tag color="green" className="!ml-2" variant="filled">
-                        Customer
-                      </Tag>
-                    ) : null}
+                    {r.isCustomer ? <Badge tone="green">Customer</Badge> : null}
                   </div>
-                  <PhoneLink phone={r.phone} />
-                  {r.grade ? <span className="ml-2 text-xs text-slate-500">Class {r.grade}</span> : null}
+                  <div className="text-xs">
+                    <PhoneLink phone={r.phone} />
+                    {r.grade ? <span className="ml-2 text-slate-500">Class {r.grade}</span> : null}
+                  </div>
                 </div>
               ),
             },
@@ -298,26 +317,15 @@ function Leads() {
                 ),
             },
             { title: "Created", dataIndex: "createdAt", width: 130, render: (v: string) => <Ago at={v} /> },
-            {
-              title: "",
-              key: "act",
-              width: 110,
-              fixed: "right",
-              render: (_, r) => (
-                <Button
-                  size="small"
-                  type="primary"
-                  ghost
-                  icon={<PhoneOutlined />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setOpen({ kind: r.kind, id: r.id });
-                  }}
-                >
-                  Log call
-                </Button>
-              ),
-            },
+            actionColumn<LeadRow>((r) => (
+              <RowActions
+                actions={[
+                  { key: "log", label: "Log a call", icon: <FormOutlined />, onClick: () => setOpen({ kind: r.kind, id: r.id }) },
+                  { key: "call", label: "Call now", icon: <PhoneOutlined />, onClick: () => (window.location.href = `tel:${r.phone}`) },
+                  { key: "student", label: "Open student", icon: <EyeOutlined />, href: r.userId ? `/students/${r.userId}` : undefined, hidden: !r.userId },
+                ]}
+              />
+            )),
           ]}
         />
       </Panel>

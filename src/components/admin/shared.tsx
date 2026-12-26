@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Breadcrumb, Empty, Select, Skeleton, Table, Tag, Tooltip, Typography, type SelectProps, type TablePaginationConfig } from "antd";
+import { Alert, App, Avatar, Breadcrumb, Empty, Select, Skeleton, Tooltip, Typography, type SelectProps, type TablePaginationConfig } from "antd";
 import { PhoneOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -14,6 +14,7 @@ import { manageApi, type CallStatus, type PayStatus, type Rank } from "@/lib/api
 import { DEFAULT_PAGE_SIZE, type Paged } from "@/lib/api/paging";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
+import { Badge, DataTable, IdCode, TwoLine, type BadgeTone } from "@/components/admin/erp";
 
 dayjs.extend(relativeTime);
 
@@ -26,10 +27,24 @@ const PHASES: Record<AdminSession["phase"], { label: string; color?: string }> =
   ended: { label: "Ended" },
 };
 
+/** antd colour names used across the admin, as soft badge tones. */
+const TONE: Record<string, BadgeTone> = {
+  blue: "blue",
+  geekblue: "blue",
+  gold: "amber",
+  red: "red",
+  green: "green",
+  cyan: "sky",
+  orange: "orange",
+  purple: "violet",
+  default: "slate",
+};
+const tone = (color?: string): BadgeTone => TONE[color ?? "default"] ?? "slate";
+
 export const PhaseTag = ({ phase }: { phase: AdminSession["phase"] }) => (
-  <Tag color={PHASES[phase].color} className={phase === "live" ? "animate-pulse" : undefined}>
+  <Badge tone={tone(PHASES[phase].color)} dot={phase === "live" || phase === "lobby"} pulse={phase === "live"}>
     {PHASES[phase].label}
-  </Tag>
+  </Badge>
 );
 
 export const CALL_STATUS: Record<CallStatus, { label: string; color: string }> = {
@@ -42,11 +57,7 @@ export const CALL_STATUS: Record<CallStatus, { label: string; color: string }> =
 };
 export const CALL_STATUS_OPTIONS = (Object.keys(CALL_STATUS) as CallStatus[]).map((k) => ({ value: k, label: CALL_STATUS[k].label }));
 
-export const CallStatusTag = ({ status }: { status: CallStatus }) => (
-  <Tag color={CALL_STATUS[status]?.color} variant="filled">
-    {CALL_STATUS[status]?.label ?? status}
-  </Tag>
-);
+export const CallStatusTag = ({ status }: { status: CallStatus }) => <Badge tone={tone(CALL_STATUS[status]?.color)}>{CALL_STATUS[status]?.label ?? status}</Badge>;
 
 export const PAY_STATUS: Record<PayStatus | "pending", { label: string; color: string; hint: string }> = {
   draft: { label: "Started", color: "default", hint: "Entered a number, did not verify the code" },
@@ -67,9 +78,9 @@ export const PayStatusTag = ({ status }: { status: string }) => {
   const s = PAY_STATUS[status as PayStatus] ?? { label: status, color: "default", hint: "" };
   return (
     <Tooltip title={s.hint}>
-      <Tag color={s.color} variant="filled">
-        {s.label}
-      </Tag>
+      <span>
+        <Badge tone={tone(s.color)}>{s.label}</Badge>
+      </span>
     </Tooltip>
   );
 };
@@ -203,6 +214,7 @@ export function useServerList<T, F extends Filters = Filters>(
 
 export type Crumb = { label: ReactNode; href?: string };
 
+/** Breadcrumb, title, one-line subtitle, and the page's buttons on the right. */
 export function PageHeader({
   title,
   hint,
@@ -217,24 +229,20 @@ export function PageHeader({
   extra?: ReactNode;
 }) {
   return (
-    <div className="mb-5">
-      {crumbs?.length ? (
-        <Breadcrumb
-          className="!mb-2"
-          items={[
-            { title: <Link href="/dashboard">Home</Link> },
-            ...crumbs.map((c) => ({ title: c.href ? <Link href={c.href}>{c.label}</Link> : c.label })),
-          ]}
-        />
-      ) : null}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
-          {hint ? <div className="mt-1 max-w-3xl text-sm text-slate-500">{hint}</div> : null}
-          {extra}
-        </div>
-        {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        {crumbs?.length ? (
+          <Breadcrumb
+            className="!mb-1.5 !text-[13px]"
+            separator=">"
+            items={crumbs.map((c) => ({ title: c.href ? <Link href={c.href}>{c.label}</Link> : c.label }))}
+          />
+        ) : null}
+        <h1 className="m-0 text-[26px] font-semibold leading-tight tracking-tight text-slate-900">{title}</h1>
+        {hint ? <div className="mt-1 max-w-3xl text-[14px] leading-relaxed text-slate-500">{hint}</div> : null}
+        {extra}
       </div>
+      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   );
 }
@@ -254,9 +262,9 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>
+    <section className={`overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>
       {title || extra ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3.5">
           <div className="text-[15px] font-semibold text-slate-800">{title}</div>
           {extra ? <div className="flex flex-wrap items-center gap-2">{extra}</div> : null}
         </div>
@@ -268,9 +276,21 @@ export function Panel({
 
 /** A filter bar that sits above a table. */
 export const Toolbar = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">{children}</div>
+  <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-200/80 px-4 py-3">{children}</div>
 );
 
+const STAT_TONES = {
+  orange: "bg-orange-500",
+  green: "bg-emerald-500",
+  blue: "bg-blue-500",
+  red: "bg-rose-500",
+  violet: "bg-violet-500",
+  amber: "bg-amber-500",
+  sky: "bg-sky-500",
+  slate: "bg-[#070b1a]",
+} as const;
+
+/** A dashboard number: round coloured icon, the figure, and what it counts. */
 export function StatCard({
   label,
   value,
@@ -284,30 +304,22 @@ export function StatCard({
   value: ReactNode;
   hint?: ReactNode;
   icon?: ReactNode;
-  tone?: "orange" | "green" | "blue" | "red" | "violet" | "slate";
+  tone?: keyof typeof STAT_TONES;
   href?: string;
   loading?: boolean;
 }) {
-  const tones = {
-    orange: "bg-orange-50 text-orange-600",
-    green: "bg-emerald-50 text-emerald-600",
-    blue: "bg-sky-50 text-sky-600",
-    red: "bg-rose-50 text-rose-600",
-    violet: "bg-violet-50 text-violet-600",
-    slate: "bg-slate-100 text-slate-600",
-  };
   const body = (
-    <div className="flex h-full items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-orange-200 hover:shadow-md">
-      {icon ? <div className={`grid size-10 shrink-0 place-items-center rounded-xl text-lg ${tones[tone]}`}>{icon}</div> : null}
-      <div className="min-w-0">
-        <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-        {loading ? (
-          <Skeleton.Input active size="small" className="!mt-1" />
-        ) : (
-          <div className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">{value}</div>
-        )}
-        {hint ? <div className="mt-0.5 text-xs text-slate-500">{hint}</div> : null}
-      </div>
+    <div className="group flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(15,23,42,0.25)]">
+      {icon ? (
+        <div className={`mb-4 grid size-12 shrink-0 place-items-center rounded-full text-[20px] text-white shadow-sm ${STAT_TONES[tone]}`}>{icon}</div>
+      ) : null}
+      {loading ? (
+        <Skeleton.Input active size="small" className="!mb-1" />
+      ) : (
+        <div className="text-[26px] font-bold leading-tight tabular-nums text-slate-900">{value}</div>
+      )}
+      <div className="mt-1 text-sm text-slate-500">{label}</div>
+      {hint ? <div className="mt-1 text-xs text-slate-400">{hint}</div> : null}
     </div>
   );
   return href ? (
@@ -394,31 +406,47 @@ export function RankTable({
   rows,
   loading,
   empty,
-  pagination = false,
+  pager,
 }: {
   rows: Rank[];
   loading?: boolean;
   empty: string;
-  pagination?: TablePaginationConfig | false;
+  pager?: TablePaginationConfig;
 }) {
   return (
-    <Table
-      size="middle"
+    <DataTable<Rank>
       rowKey="userId"
       loading={loading}
       dataSource={rows}
-      pagination={pagination}
+      pager={pager}
       locale={{ emptyText: <EmptyState title={empty} /> }}
       columns={[
         {
           title: "Rank",
           dataIndex: "rank",
-          width: 80,
-          render: (r: number) => (r <= 3 ? <span className="text-lg">{["🥇", "🥈", "🥉"][r - 1]}</span> : `#${r}`),
+          width: 90,
+          render: (r: number) => (r <= 3 ? <span className="text-lg">{["🥇", "🥈", "🥉"][r - 1]}</span> : <IdCode>#{r}</IdCode>),
         },
-        { title: "Student", dataIndex: "name" },
-        { title: "Right answers", dataIndex: "correct", width: 140, align: "right" },
-        { title: "Polls answered", dataIndex: "attempted", width: 140, align: "right" },
+        {
+          title: "Student",
+          dataIndex: "name",
+          render: (v: string, r) => (
+            <TwoLine
+              title={v || "No name"}
+              href={`/students/${r.userId}`}
+              leading={<Avatar size={32} className="!bg-orange-100 !text-sm !font-bold !text-orange-600">{(v || "?").slice(0, 1).toUpperCase()}</Avatar>}
+            />
+          ),
+        },
+        { title: "Right answers", dataIndex: "correct", width: 150, align: "right" },
+        { title: "Polls answered", dataIndex: "attempted", width: 150, align: "right" },
+        {
+          title: "Accuracy",
+          key: "acc",
+          width: 120,
+          align: "right",
+          render: (_, r) => (r.attempted ? `${Math.round((r.correct / r.attempted) * 100)}%` : "–"),
+        },
       ]}
     />
   );
