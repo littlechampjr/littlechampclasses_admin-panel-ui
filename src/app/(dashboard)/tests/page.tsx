@@ -54,7 +54,7 @@ export default function TestsAdminPage() {
 
   const list = useQuery({
     queryKey: ["admin", "tests", page, debounced],
-    queryFn: () => adminApi.testsList(token!, page, debounced || undefined),
+    queryFn: () => adminApi.testsList(token!, page, debounced || undefined, "test"),
     enabled: Boolean(token),
     placeholderData: (p) => p,
   });
@@ -86,6 +86,7 @@ export default function TestsAdminPage() {
       </div>
       <Typography.Paragraph type="secondary">
         Tests use structured MCQ payloads. Creating opens the JSON editor for the full document (sections + questions).
+        Daily Challenge quizzes are managed on the <Link href="/daily-challenge">Daily Challenge</Link> page.
       </Typography.Paragraph>
       <Input
         allowClear

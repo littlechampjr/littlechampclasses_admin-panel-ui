@@ -33,6 +33,8 @@ const groups = [
       { href: "/courses", label: "Courses" },
       { href: "/homework", label: "Homework" },
       { href: "/tests", label: "Tests" },
+      { href: "/fun-zone", label: "Fun Zone" },
+      { href: "/daily-challenge", label: "Daily Challenge" },
       { href: "/faqs", label: "FAQs" },
     ],
   },

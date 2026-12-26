@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tag } from "antd";
 import dayjs from "dayjs";
+import { StudentReportCard } from "@/components/admin/StudentReportCard";
 import { BatchSelect, LoadError, PageHeader, useAction, useManageApi } from "@/components/admin/shared";
 import { GRADES } from "@/lib/grades";
 import type { StudentDetail } from "@/lib/api/manageApi";
@@ -59,6 +60,8 @@ export default function StudentPage() {
           />
         </div>
       </Card>
+
+      <StudentReportCard studentId={s.id} />
 
       <Card
         title="Programs"

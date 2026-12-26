@@ -267,9 +267,11 @@ export const adminApi = {
   faqDelete: (token: string, id: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/faqs/${id}`, { method: "DELETE", token }),
 
-  testsList: (token: string, page: number, search?: string) => {
+  /** Daily challenges (kind "daily") have their own page, so the Tests list asks for kind "test". */
+  testsList: (token: string, page: number, search?: string, kind?: "test" | "daily") => {
     const q = new URLSearchParams({ page: String(page), limit: "20" });
     if (search) q.set("search", search);
+    if (kind) q.set("kind", kind);
     return apiFetch<{ total: number; tests: { id: string; slug: string; title: string; isActive: boolean }[] }>(
       `/api/admin/tests?${q}`,
       { token },

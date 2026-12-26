@@ -6,6 +6,7 @@ import { Alert, App, Select, Table, Tag, Typography, type SelectProps } from "an
 import dayjs from "dayjs";
 import type { AdminSession } from "@/lib/api/adminApi";
 import { ApiError } from "@/lib/api/http";
+import { learnApi } from "@/lib/api/learnApi";
 import { manageApi, type Rank } from "@/lib/api/manageApi";
 import { useAdminAuth } from "@/providers/AdminAuthProvider";
 
@@ -26,6 +27,12 @@ export const PhaseTag = ({ phase }: { phase: AdminSession["phase"] }) => (
 export function useManageApi() {
   const { token } = useAdminAuth();
   return useMemo(() => manageApi(token ?? ""), [token]);
+}
+
+/** Fun Zone, Daily Challenge and report cards. */
+export function useLearnApi() {
+  const { token } = useAdminAuth();
+  return useMemo(() => learnApi(token ?? ""), [token]);
 }
 
 /** Runs a change, says how it went, and reloads the lists under `queryKey`. */
